@@ -49,6 +49,7 @@ npm run build    # Ergebnis liegt in dist/, jeder Webserver kann es ausliefern
 npm test         # Chrome muss installiert sein
 docker compose up -d --build    # http://127.0.0.1:3060
 node site/preview.mjs           # nur bei neuem Text: Vorschaubild für geteilte Links
+node tests/online.mjs           # veröffentlichte Seite von außen prüfen
 ```
 
 Neue Fassung der Regeln: siehe `rules/README.md`. Die Beispielrechnungen erzeugt `samples.ts`, Firmen, Konten und Steuernummern darin sind erfunden.
