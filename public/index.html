@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E-Rechnung prüfen: lesbar, nachgerechnet, mit dem PDF verglichen</title>
+<meta name="description" content="Zeigt eine E-Rechnung (XRechnung, ZUGFeRD) lesbar an, rechnet nach und vergleicht PDF und Daten. Die Datei bleibt auf Ihrem Rechner.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#20303d">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <h1>Stimmt diese E-Rechnung?</h1>
+  <div class="intro">
+    <p>Sie sehen die Rechnung lesbar, Fehler in klaren Worten und ob PDF und Daten dasselbe sagen.</p>
+    <p><strong>Die Datei verlässt Ihren Rechner nicht.</strong> Geprüft wird in Ihrem Browser.</p>
+  </div>
+</header>
+<main>
+  <section class="drop" id="drop" aria-label="Rechnungen öffnen">
+    <p><label class="btn" for="files">Rechnungen öffnen</label> <span>oder PDF- und XML-Dateien hierher ziehen, gern mehrere</span></p>
+    <input class="sr" type="file" id="files" multiple accept=".pdf,.xml,application/pdf,text/xml,application/xml">
+    <p class="samples">Zum Ausprobieren:
+      <button type="button" data-sample="in-ordnung.pdf">eine richtige</button>
+      <button type="button" data-sample="andere-iban.pdf">eine gefälschte</button>
+      <button type="button" data-sample="falsch-gerechnet.xml">eine falsch gerechnete</button>
+      <button type="button" data-sample="nur-minimum.pdf">eine, die nicht als E-Rechnung zählt</button>
+    </p>
+  </section>
+  <div id="view" aria-live="polite"></div>
+  <section id="book" class="book" hidden></section>
+  <section class="limits">
+    <h2>Was geprüft wird, und was nicht</h2>
+    <p>Geprüft werden Pflichtangaben, alle Summen, Umsatzsteuer, Prüfziffern von IBAN und Umsatzsteuer-ID sowie die Übereinstimmung mit dem PDF. Das ersetzt weder die amtliche Prüfung nach allen Regeln der Norm EN 16931 noch den Blick, ob die Ware wirklich gekommen ist.</p>
+    <p>E-Rechnungen müssen Sie acht Jahre lang im Original aufbewahren, also die empfangene Datei selbst, nicht nur einen Ausdruck.</p>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

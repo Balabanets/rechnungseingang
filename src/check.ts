@@ -1,0 +1,167 @@
+import type { Invoice } from './read.ts';
+
+/** `error`: so nicht buchen oder bezahlen. `hint`: ansehen, aber kein Hindernis. `rule` nennt die Regel der Norm EN 16931 oder das Gesetz. */
+export type Finding = { level: 'error' | 'hint'; rule: string; text: string; ask?: string };
+
+/** Beträge in Hundertsteln, damit nichts an Gleitkommazahlen scheitert. Leeres Feld ist 0, Unlesbares NaN. */
+export const cents = (s: string) => (s === '' ? 0 : /^-?\d+(\.\d+)?$/.test(s) ? Math.round(Number(s) * 100 + (s.startsWith('-') ? -1e-7 : 1e-7)) : NaN);
+export const money = (s: string | number, currency = 'EUR') => {
+  const n = typeof s === 'number' ? s : cents(s);
+  if (Number.isNaN(n)) return String(s);
+  try {
+    return new Intl.NumberFormat('de-DE', { style: 'currency', currency: currency || 'EUR' }).format(n / 100);
+  } catch {
+    return `${(n / 100).toFixed(2)} ${currency}`;
+  }
+};
+export const day = (iso: string) => (isDate(iso) ? iso.split('-').reverse().join('.') : iso);
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
+const safeDate = (s: string) => { try { return isDate(s); } catch { return false; } };
+
+export function ibanOk(raw: string) {
+  const s = raw.replace(/\s/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s) || (s.startsWith('DE') && s.length !== 22)) return false;
+  let rest = 0;
+  for (const c of s.slice(4) + s.slice(0, 4)) rest = Number(String(rest) + parseInt(c, 36)) % 97;
+  return rest === 1;
+}
+/** Prüfziffer der deutschen Umsatzsteuer-Identifikationsnummer (ISO 7064, MOD 11,10) */
+export function vatIdOk(id: string) {
+  const s = id.replace(/\s/g, '').toUpperCase();
+  if (!s.startsWith('DE')) return /^[A-Z]{2}[A-Z0-9+*]{2,12}$/.test(s);
+  if (!/^DE\d{9}$/.test(s)) return false;
+  let p = 10;
+  for (const c of s.slice(2, 10)) p = (((Number(c) + p) % 10 || 10) * 2) % 11;
+  return (11 - p) % 10 === Number(s[10]);
+}
+
+const PROFILES: [RegExp, string, boolean][] = [
+  [/xrechnung/i, 'XRechnung', true], [/#urn:factur-x\.eu:1p0:extended|extended/i, 'ZUGFeRD Extended', true], [/basicwl/i, 'ZUGFeRD Basic WL', false], [/minimum/i, 'ZUGFeRD Minimum', false],
+  [/:basic/i, 'ZUGFeRD Basic', true], [/peppol/i, 'Peppol BIS', true], [/en16931/i, 'ZUGFeRD EN 16931', true],
+];
+export function profile(v: Invoice) {
+  const hit = PROFILES.find(([re]) => re.test(v.profile));
+  return hit ? { name: hit[1] === 'ZUGFeRD EN 16931' && v.syntax === 'UBL' ? 'EN 16931' : hit[1], full: hit[2] } : { name: v.profile || 'ohne Angabe', full: null };
+}
+const TYPES: Record<string, string> = { 380: 'Rechnung', 381: 'Gutschrift', 384: 'Rechnungskorrektur', 389: 'Gutschrift durch den Kunden', 326: 'Teilrechnung', 875: 'Abschlagsrechnung', 876: 'Teilschlussrechnung', 877: 'Schlussrechnung' };
+export const typeName = (v: Invoice) => TYPES[v.type] ?? 'Rechnung';
+
+export function check(v: Invoice, today = new Date().toISOString().slice(0, 10)): Finding[] {
+  const out: Finding[] = [];
+  const error = (rule: string, text: string, ask?: string) => out.push({ level: 'error', rule, text, ask });
+  const hint = (rule: string, text: string, ask?: string) => out.push({ level: 'hint', rule, text, ask });
+  const cur = (n: number) => money(n, v.currency);
+  const p = profile(v);
+
+  if (p.full === false) error('§ 14 Abs. 1 UStG', `Das Profil „${p.name}“ enthält keine vollständige Rechnung und zählt nicht als E-Rechnung.`, `Bitte senden Sie die Rechnung im Profil EN 16931 oder als XRechnung. „${p.name}“ reicht nicht aus.`);
+  if (p.full === null) hint('BR-1', `Die Datei nennt kein bekanntes Profil (${p.name}).`);
+
+  // Pflichtangaben
+  const need: [boolean, string, string][] = [
+    [!!v.number, 'BR-2', 'die Rechnungsnummer'], [!!v.date, 'BR-3', 'das Rechnungsdatum'], [!!v.type, 'BR-4', 'die Art des Belegs'], [!!v.currency, 'BR-5', 'die Währung'],
+    [!!v.seller.name, 'BR-6', 'der Name des Lieferanten'], [!!v.buyer.name, 'BR-7', 'Ihr Name als Empfänger'], [!!v.seller.country, 'BR-9', 'das Land des Lieferanten'],
+    [!!v.sum.net, 'BR-13', 'die Nettosumme'], [!!v.sum.gross, 'BR-14', 'die Bruttosumme'], [!!v.sum.due, 'BR-15', 'der Zahlbetrag'],
+  ];
+  for (const [ok, rule, what] of need) if (!ok) error(rule, `Es fehlt ${what}.`, `Bitte ergänzen: In den Rechnungsdaten fehlt ${what}.`);
+  if (!v.lines.length && p.full !== false) error('BR-16', 'Es gibt keine einzige Position. Was geliefert wurde, steht nicht in den Daten.', 'In den Rechnungsdaten fehlen die Positionen.');
+  const full = (x: Invoice['seller']) => x.street && x.zip && x.city;
+  if (v.seller.name && !full(v.seller)) hint('§ 14 Abs. 4 Nr. 1 UStG', 'Die Anschrift des Lieferanten ist unvollständig.', 'Bitte tragen Sie Ihre vollständige Anschrift ein.');
+  if (v.buyer.name && !full(v.buyer)) hint('§ 14 Abs. 4 Nr. 1 UStG', 'Ihre Anschrift ist unvollständig.', 'Bitte tragen Sie unsere vollständige Anschrift ein.');
+  if (!v.seller.vatId && !v.seller.taxNo) error('§ 14 Abs. 4 Nr. 2 UStG', 'Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt. Ohne sie ist der Vorsteuerabzug gefährdet.', 'In den Rechnungsdaten fehlt Ihre Steuernummer oder Umsatzsteuer-ID.');
+  else if (v.seller.vatId && !vatIdOk(v.seller.vatId)) error('BR-CO-9', `Die Umsatzsteuer-ID ${v.seller.vatId} kann nicht stimmen, die Prüfziffer passt nicht.`, `Ihre Umsatzsteuer-ID ${v.seller.vatId} ist ungültig.`);
+  if (!v.delivery) hint('§ 14 Abs. 4 Nr. 6 UStG', 'Der Zeitpunkt der Lieferung oder Leistung fehlt in den Daten.', 'Bitte geben Sie das Liefer- oder Leistungsdatum an.');
+
+  // Daten
+  for (const [name, d] of [['Rechnungsdatum', v.date], ['Fälligkeit', v.due], ['Lieferdatum', v.delivery]] as const) if (d && !safeDate(d)) error('BR-CL-DATE', `${name}: „${d}“ ist kein gültiges Datum.`, `Das ${name} „${d}“ ist kein gültiges Datum.`);
+  if (safeDate(v.date) && v.date > today) hint('Datum', `Das Rechnungsdatum ${day(v.date)} liegt in der Zukunft.`);
+  if (safeDate(v.due) && v.due < v.date) hint('Datum', `Fällig am ${day(v.due)}, also vor dem Rechnungsdatum.`);
+  if (cents(v.sum.due) > 0 && !v.due && !v.terms) error('BR-CO-25', 'Es steht nirgends, bis wann zu zahlen ist.', 'Bitte geben Sie das Fälligkeitsdatum oder Zahlungsbedingungen an.');
+
+  // Rechnen
+  const s = Object.fromEntries(Object.entries(v.sum).map(([k, x]) => [k, cents(x)])) as Record<keyof Invoice['sum'], number>;
+  const bad = Object.entries(v.sum).filter(([, x]) => Number.isNaN(cents(x)));
+  if (bad.length) error('Format', `Ein Betrag ist nicht lesbar: „${bad[0][1]}“. Erlaubt sind nur Ziffern und ein Punkt.`, `Der Betrag „${bad[0][1]}“ ist falsch geschrieben.`);
+  const add = (list: number[]) => list.reduce((a, b) => a + b, 0);
+  const same = (rule: string, a: number, b: number, what: string) => {
+    if (!Number.isNaN(a + b) && Math.abs(a - b) > 0) error(rule, `${what}: angegeben sind ${cur(a)}, nachgerechnet ${cur(b)}.`, `${what}: In den Daten stehen ${cur(a)}, richtig wären ${cur(b)}.`);
+  };
+  if (v.lines.length) same('BR-CO-10', s.lines, add(v.lines.map((l) => cents(l.net))), 'Summe der Positionen');
+  same('BR-CO-11', s.allowances, add(v.extras.filter((e) => !e.charge).map((e) => cents(e.amount))), 'Summe der Nachlässe');
+  same('BR-CO-12', s.charges, add(v.extras.filter((e) => e.charge).map((e) => cents(e.amount))), 'Summe der Zuschläge');
+  if (v.sum.lines) same('BR-CO-13', s.net, s.lines - s.allowances + s.charges, 'Nettosumme');
+  if (v.vat.length) same('BR-CO-14', s.tax, add(v.vat.map((t) => cents(t.amount))), 'Umsatzsteuer');
+  if (v.sum.gross) same('BR-CO-15', s.gross, s.net + s.tax, 'Bruttosumme');
+  if (v.sum.due) same('BR-CO-16', s.due, s.gross - s.prepaid + s.rounding, 'Zahlbetrag');
+  if (!v.vat.length && p.full !== false) error('BR-CO-18', 'Es fehlt die Aufstellung der Umsatzsteuer nach Steuersätzen.', 'In den Rechnungsdaten fehlt die Aufstellung der Umsatzsteuer.');
+  for (const t of v.vat) {
+    const [base, rate] = [cents(t.base), Number(t.rate || 0)];
+    if (Math.abs(cents(t.amount) - Math.round((base * rate) / 100)) > 1) error('BR-CO-17', `Umsatzsteuer ${t.rate} %: Aus ${cur(base)} ergeben sich ${cur(Math.round((base * rate) / 100))}, angegeben sind ${cur(cents(t.amount))}.`, `Die Umsatzsteuer zu ${t.rate} % ist falsch berechnet.`);
+    if (t.cat === 'S' && ![19, 7].includes(rate) && v.seller.country === 'DE') hint('Steuersatz', `${t.rate} % ist in Deutschland kein üblicher Steuersatz.`);
+    if ('EAEGKO'.includes(t.cat) && t.cat && !t.reason) hint(`BR-${t.cat}-10`, 'Eine Position ist ohne Umsatzsteuer, der Grund dafür fehlt.', 'Bitte nennen Sie den Grund für die Steuerbefreiung.');
+    if (t.cat === 'AE') hint('§ 13b UStG', 'Die Steuerschuld geht auf Sie über: Sie melden und zahlen die Umsatzsteuer selbst.');
+    const lines = v.lines.filter((l) => l.cat === t.cat && Number(l.rate || 0) === rate);
+    if (v.lines.length && !v.extras.length && lines.length) same('BR-S-8', base, add(lines.map((l) => cents(l.net))), `Grundlage für ${t.rate || 0} % Umsatzsteuer`);
+  }
+  v.lines.forEach((l, i) => {
+    const n = l.id || String(i + 1);
+    if (!l.name) error('BR-25', `Position ${n} hat keine Bezeichnung.`, `Position ${n} hat keine Bezeichnung.`);
+    if (!l.qty) error('BR-22', `Position ${n} hat keine Menge.`, `Position ${n} hat keine Menge.`);
+    const [q, price, per] = [Number(l.qty), Number(l.price), Number(l.base || 1) || 1];
+    if (l.qty && l.price && Math.abs(cents(l.net) - Math.round(((q * price) / per) * 100)) > 2) hint('Position', `Position ${n}: ${l.qty.replace('.', ',')} mal ${money(Math.round(price * 100), v.currency)} ergibt nicht ${money(l.net, v.currency)}. Vielleicht ist ein Rabatt eingerechnet.`);
+  });
+
+  // Zahlung
+  const transfer = ['30', '58', '42'].includes(v.pay.code);
+  if (v.pay.iban && !ibanOk(v.pay.iban)) error('IBAN', `Die IBAN ${v.pay.iban} ist ungültig, die Prüfziffer passt nicht.`, 'Die angegebene IBAN ist ungültig.');
+  if (transfer && !v.pay.iban) error('BR-61', 'Überweisung ist verlangt, aber es steht keine IBAN in den Daten.', 'In den Rechnungsdaten fehlt die IBAN.');
+  if (v.currency && v.currency !== 'EUR') hint('Währung', `Der Betrag ist in ${v.currency} angegeben, nicht in Euro.`);
+  if (/xrechnung/i.test(v.profile) && !v.buyerRef) hint('BR-DE-15', 'Bei einer XRechnung ist die Käuferreferenz Pflicht, hier fehlt sie.', 'Bitte tragen Sie die Käuferreferenz ein.');
+  return out;
+}
+
+/** Vergleicht, was ein Mensch im PDF liest, mit dem, was das Buchhaltungsprogramm aus den Daten übernimmt */
+export type Pair = { label: string; data: string; pdf: string; state: 'same' | 'differs' | 'missing' };
+export function compare(v: Invoice, pdf: string): Pair[] {
+  const flat = pdf.replace(/\s+/g, ' ');
+  const tight = pdf.replace(/\s/g, '').toUpperCase();
+  const amounts = [...flat.matchAll(/(?<![\d.,])-?\d{1,3}(?:[. ]\d{3})*,\d{2}(?!\d)|(?<![\d.,])-?\d+,\d{2}(?!\d)/g)].map((m) => ({ at: m.index, n: Math.round(Number(m[0].replace(/[. ]/g, '').replace(',', '.')) * 100), raw: m[0] }));
+  /** Beträge, die im PDF kurz hinter einem der Wörter stehen */
+  const near = (words: RegExp) => [...flat.matchAll(words)].map((w) => amounts.find((a) => a.at >= w.index && a.at - w.index < 60)).filter((x) => !!x);
+  const out: Pair[] = [];
+  /** `strict`: Der Betrag muss hinter dem Wort stehen. Bei Netto und Steuer genügt, dass er vorkommt, dort steht oft erst die Grundlage. */
+  const amount = (label: string, value: string, words: RegExp, strict = false) => {
+    if (!value) return;
+    const n = cents(value);
+    const hits = near(words);
+    const found = strict && hits.length ? hits.some((a) => a.n === n) : amounts.some((a) => a.n === n);
+    const other = hits.at(-1);
+    out.push({ label, data: money(n, v.currency), pdf: found ? money(n, v.currency) : other ? money(other.n, v.currency) : '', state: found ? 'same' : other ? 'differs' : 'missing' });
+  };
+  const word = (label: string, value: string, found: boolean, other = '') => {
+    if (value) out.push({ label, data: value, pdf: found ? value : other, state: found ? 'same' : other ? 'differs' : 'missing' });
+  };
+  const number = v.number.replace(/\s/g, '').toUpperCase();
+  word('Rechnungsnummer', v.number, tight.includes(number), flat.match(/Rechnungs?(?:nummer|[- ]?Nr\.?)\s*:?\s*([A-Z0-9][\w/.-]*\d[\w/-]*)/i)?.[1]);
+  const [y, m, d] = v.date.split('-');
+  const months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const forms = [`${d}.${m}.${y}`, `${Number(d)}.${Number(m)}.${y}`, `${d}.${m}.${y?.slice(2)}`, `${Number(d)}.${months[Number(m) - 1]}${y}`, `${d}.${months[Number(m) - 1]}${y}`, v.date].map((x) => x.toUpperCase());
+  word('Rechnungsdatum', day(v.date), forms.some((x) => tight.includes(x)), flat.match(/Rechnungsdatum\s*:?\s*(\d{1,2}\.\d{1,2}\.\d{2,4})/i)?.[1]);
+  amount('Netto', v.sum.net, /netto|zwischensumme/gi);
+  amount('Umsatzsteuer', v.sum.tax, /umsatzsteuer(?!-)|mwst|ust\.?(?=\s*\d)/gi);
+  amount('Brutto', v.sum.gross, /brutto|gesamtbetrag|rechnungsbetrag|endbetrag/gi, true);
+  if (cents(v.sum.due) !== cents(v.sum.gross)) amount('Zahlbetrag', v.sum.due, /zahlbetrag|zu zahlen/gi, true);
+  const iban = v.pay.iban.replace(/\s/g, '').toUpperCase();
+  const others = [...tight.matchAll(/[A-Z]{2}\d{20}/g)].map((x) => x[0]).filter((x) => ibanOk(x));
+  word('IBAN', spaced(iban), tight.includes(iban), [...new Set(others)].map(spaced).join(', '));
+  word('Umsatzsteuer-ID', v.seller.vatId, tight.includes(v.seller.vatId.replace(/\s/g, '').toUpperCase()), tight.match(/DE\d{9}(?!\d)/)?.[0]);
+  return out;
+}
+export const spaced = (iban: string) => iban.replace(/\s/g, '').replace(/(.{4})(?=.)/g, '$1 ');
+
+/** Abweichungen als Befunde. Eine andere IBAN ist das übliche Zeichen für eine manipulierte Rechnung. */
+export const mismatches = (pairs: Pair[]): Finding[] => pairs.flatMap<Finding>((p) => {
+  if (p.state === 'same') return [];
+  if (p.label === 'IBAN' && p.state === 'differs') return [{ level: 'error', rule: 'PDF und Daten', text: `Zwei verschiedene Bankverbindungen: Im PDF steht ${p.pdf}, in den Daten ${p.data}. So sehen gefälschte Rechnungen aus. Rufen Sie den Lieferanten unter einer Nummer an, die Sie schon kennen, nicht unter der aus dieser Rechnung.` }];
+  if (p.state === 'differs') return [{ level: 'error', rule: 'PDF und Daten', text: `${p.label}: Im PDF steht ${p.pdf}, in den Daten ${p.data}. Für das Finanzamt zählen die Daten.`, ask: `${p.label}: Im PDF steht ${p.pdf}, in den Rechnungsdaten ${p.data}. Bitte senden Sie eine Rechnung, in der beides übereinstimmt.` }];
+  return [{ level: 'hint', rule: 'PDF und Daten', text: `${p.label} ${p.data} habe ich im PDF nicht gefunden. Bitte selbst vergleichen.` }];
+});

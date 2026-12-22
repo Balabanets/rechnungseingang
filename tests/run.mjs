@@ -1,0 +1,136 @@
+// Prüft Regeln und Oberfläche im echten Browser: npm test
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { build } from 'esbuild';
+import { chromium } from 'playwright-core';
+import { cii, iban, pdf, sums, ubl, vatId } from '../samples.ts';
+
+const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2', wasm: 'application/wasm' };
+const outside = [];
+const server = http.createServer((q, r) => {
+  const f = path.join('dist', q.url === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0]));
+  fs.existsSync(f) ? r.writeHead(200, { 'content-type': TYPES[f.split('.').at(-1)] ?? 'application/octet-stream' }).end(fs.readFileSync(f)) : r.writeHead(404).end();
+}).listen(0);
+const base = `http://localhost:${server.address().port}/`;
+const { outputFiles } = await build({ stdin: { contents: "export * from './src/read.ts'; export * from './src/check.ts';", resolveDir: '.' }, bundle: true, format: 'iife', globalName: 'lib', write: false });
+const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+fs.mkdirSync('shots', { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome' });
+const problems = [];
+async function visit(width, height, o = {}) {
+  const c = await browser.newContext({ viewport: { width, height }, bypassCSP: o.csp !== false, permissions: ['clipboard-read', 'clipboard-write'], reducedMotion: 'reduce', ...o });
+  const p = await c.newPage();
+  p.on('pageerror', (e) => problems.push(`JS: ${e.message}`));
+  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`Konsole: ${m.text()}`));
+  p.on('request', (r) => { if (!r.url().startsWith(base) && !/^(blob|data):/.test(r.url())) outside.push(r.url()); });
+  await p.goto(base);
+  return p;
+}
+async function look(p, name) {
+  await p.screenshot({ path: `shots/${name}.png`, fullPage: true });
+  if (await p.evaluate(() => document.documentElement.scrollWidth) > p.viewportSize().width) problems.push(`${name}: breiter als der Bildschirm`);
+  await p.evaluate(axe);
+  problems.push(...(await p.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] }).then((r) => r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).slice(0, 3)}`)))).map((x) => `${name}: ${x}`));
+}
+const good = {
+  number: 'A-1', date: '2027-01-05', due: '2027-01-19', delivery: '2027-01-04', profile: 'urn:cen.eu:en16931:2017', iban: iban('4711001234'), vatId: vatId('99887766'), seller: 'Müller & Söhne', street: 'Weg 1', city: '12345 Musterstadt', mail: 'a@b.example', rate: 19,
+  items: [{ name: 'Teil <b>', qty: 3, unit: 'H87', price: 19.99 }, { name: 'Öl', qty: 2.5, unit: 'LTR', price: 4.2 }],
+};
+try {
+  // ---------- Regeln ----------
+  const t = await visit(800, 600);
+  await t.evaluate(outputFiles[0].text + ';globalThis.lib = lib;');
+  const run = (xml, text) => t.evaluate(([x, y]) => { try { const v = lib.readXml(x); return { v, f: lib.check(v, '2027-01-10'), p: y ? lib.compare(v, y) : [] }; } catch (e) { return { error: e.message }; } }, [xml, text]);
+  const rules = async (xml) => (await run(xml)).f.map((x) => `${x.level === 'error' ? '!' : '?'}${x.rule}`);
+  const [a, b] = [await run(cii(good)), await run(ubl(good))];
+  assert.deepEqual(a.f, [], 'richtige CII');
+  assert.deepEqual(b.f, [], 'richtige UBL');
+  for (const k of ['number', 'date', 'due', 'delivery', 'currency', 'lines', 'vat', 'pay']) if (k !== 'pay') assert.deepEqual(a.v[k].map?.((x) => ({ ...x, base: '' })) ?? a.v[k], b.v[k].map?.((x) => ({ ...x, base: '' })) ?? b.v[k], `beide Schreibweisen: ${k}`);
+  assert.equal(a.v.seller.name, 'Müller & Söhne');
+  assert.equal(a.v.pay.iban, good.iban);
+  const s = sums(good);
+  assert.equal(s.net, 70.47);
+  const cases = [
+    [cii({ ...good, tax: 13.3 }), ['!BR-CO-17']], [cii({ ...good, gross: 90 }), ['!BR-CO-15']], [ubl({ ...good, due: '', delivery: '' }), ['?§ 14 Abs. 4 Nr. 6 UStG', '!BR-CO-25']],
+    [cii({ ...good, number: '' }), ['!BR-2']], [cii({ ...good, iban: good.iban.replace(/.$/, (c) => String((Number(c) + 1) % 10)) }), ['!IBAN']], [cii({ ...good, vatId: 'DE123456780' }), ['!BR-CO-9']], [cii({ ...good, vatId: '' }), ['!§ 14 Abs. 4 Nr. 2 UStG']],
+    [cii({ ...good, date: '2027-02-30', due: '2027-03-30' }), ['!BR-CL-DATE']], [cii({ ...good, date: '2027-02-01', due: '2027-03-01' }), ['?Datum']], [cii({ ...good, rate: 16 }), ['?Steuersatz']], [cii({ ...good, iban: '' }), ['!BR-61']],
+    [cii({ ...good, profile: 'urn:factur-x.eu:1p0:minimum' }), ['!§ 14 Abs. 1 UStG', '?§ 14 Abs. 4 Nr. 6 UStG'].slice(0, 1)],
+    [cii(good).replace('<ram:LineTotalAmount>70.47', '<ram:LineTotalAmount>71.47'), ['!BR-CO-10', '!BR-CO-13']], [cii(good).replaceAll('70.47', '70,47'), ['!Format']],
+    [cii(good).replaceAll('<ram:CategoryCode>S', '<ram:CategoryCode>AE').replaceAll('Percent>19<', 'Percent>0<').replaceAll('13.39', '0.00').replaceAll('83.86', '70.47'), ['?BR-AE-10', '?§ 13b UStG']],
+  ];
+  for (const [xml, want] of cases) { const got = await rules(xml); assert.ok(want.every((w) => got.includes(w)), `${want} erwartet, bekommen: ${got}`); if (want.every((w) => w[0] === '?')) assert.ok(!got.some((g) => g[0] === '!'), `kein Fehler erwartet: ${got}`); }
+  assert.match((await run('<a><b></a>')).error, /kein lesbares XML/);
+  assert.match((await run('<html/>')).error, /keine Rechnung/);
+  assert.match((await run('<x:CrossIndustryDocument xmlns:x="u"/>')).error, /ZUGFeRD 1\.0/);
+  assert.match((await run('<!DOCTYPE a [<!ENTITY e SYSTEM "file:///etc/passwd">]><a>&e;</a>')).error, /./);
+  const paper = (o) => `Müller & Söhne Rechnungsnummer ${o.nr ?? 'A-1'} Rechnungsdatum ${o.date ?? '05.01.2027'} Netto ${o.net ?? '70,47'} € Umsatzsteuer 19 % auf 70,47 €: 13,39 € Rechnungsbetrag ${o.gross ?? '83,86'} € IBAN ${(o.iban ?? good.iban).replace(/(.{4})/g, '$1 ')} USt-ID ${good.vatId}`;
+  const states = async (o) => Object.fromEntries((await run(cii(good), paper(o))).p.filter((x) => x.state !== 'same').map((x) => [x.label, [x.state, x.pdf]]));
+  assert.deepEqual(await states({}), {});
+  assert.deepEqual(await states({ date: '5. Januar 2027' }), {});
+  assert.deepEqual(await states({ gross: '838,60' }), { Brutto: ['differs', '838,60\u00a0€'] });
+  assert.deepEqual(await states({ gross: '1.083,86' }), { Brutto: ['differs', '1.083,86\u00a0€'] });
+  assert.equal((await states({ iban: iban('5') })).IBAN[0], 'differs');
+  assert.deepEqual(await states({ nr: 'B-77' }), { Rechnungsnummer: ['differs', 'B-77'] });
+  console.log(`✓ Regeln: ${cases.length} Fehlerfälle, zwei Schreibweisen, Vergleich mit dem PDF`);
+
+  // ---------- Oberfläche ----------
+  const p = await visit(1440, 900, { bypassCSP: false });
+  await p.screenshot({ path: 'shots/start.png' });
+  await p.getByRole('button', { name: 'eine richtige' }).click();
+  await p.getByRole('heading', { name: 'In Ordnung' }).waitFor();
+  await p.locator('.sheet canvas').waitFor();
+  await p.locator('.qr svg').waitFor();
+  await p.waitForTimeout(500);
+  await p.screenshot({ path: 'shots/gut.png', fullPage: true });
+  await p.getByRole('button', { name: 'eine gefälschte' }).click();
+  await p.getByRole('heading', { name: 'Nicht bezahlen, erst klären' }).waitFor();
+  assert.match(await p.locator('.verdict').textContent(), /gefälschte Rechnungen/);
+  assert.equal(await p.locator('.qr').count(), 0, 'kein Zahlcode bei Fehlern');
+  assert.equal(await p.locator('.reply').count(), 0, 'keine Nachricht an eine vielleicht gefälschte Adresse');
+  await p.waitForTimeout(500);
+  await p.screenshot({ path: 'shots/gefaelscht.png', fullPage: true });
+  await p.getByRole('button', { name: 'eine falsch gerechnete' }).click();
+  await p.getByText('Aus 596,00').waitFor();
+  await p.getByRole('button', { name: 'Nachricht kopieren' }).click();
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /R-88213 vom 15\.12\.2026.*- Die Umsatzsteuer zu 19 % ist falsch berechnet/s);
+  await p.getByRole('button', { name: 'eine, die nicht' }).click();
+  await p.getByText('zählt nicht als E-Rechnung').waitFor();
+  // eigene Dateien, darunter Unbrauchbares und eine doppelte
+  const plainPdf = Buffer.from(await pdf(good, null));
+  await p.locator('#files').setInputFiles([
+    { name: 'doppelt.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync('dist/beispiele/in-ordnung.pdf') }, { name: 'ohne-daten.pdf', mimeType: 'application/pdf', buffer: plainPdf },
+    { name: 'kaputt.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 kaputt') }, { name: 'bild.xml', mimeType: 'text/xml', buffer: Buffer.from([1, 2, 3]) },
+    { name: 'latin1.xml', mimeType: 'text/xml', buffer: Buffer.from(ubl({ ...good, number: '=1+1', seller: 'Käse Größe' }).replace('UTF-8', 'ISO-8859-1'), 'latin1') },
+  ]);
+  await p.getByText('liegt schon vor').waitFor();
+  assert.equal(await p.locator('.book tbody tr').count(), 9);
+  for (const [file, text] of [['ohne-daten.pdf', 'gewöhnliches PDF'], ['kaputt.pdf', 'lässt sich nicht lesen'], ['bild.xml', 'kein lesbares XML']]) {
+    await p.locator('.book tr', { hasText: file }).getByRole('button').click();
+    await p.locator('.verdict').getByText(text).first().waitFor();
+  }
+  assert.ok(await p.locator('.book').getByText('Käse Größe').count());
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle speichern' }).click()]);
+  const csv = fs.readFileSync(await dl.path(), 'utf8');
+  assert.ok(csv.startsWith('\ufeff"Lieferant";"Rechnungsnummer"') && csv.includes(`"'=1+1"`) && csv.includes('"423,30";"80,43"'), csv);
+  assert.equal(csv.trim().split('\r\n').length, 10);
+  assert.deepEqual(outside, [], 'nichts verlässt den Rechner');
+  console.log('✓ Oberfläche: Beispiele, eigene Dateien, Liste, Tabelle, keine fremde Adresse aufgerufen');
+
+  const c = await visit(1200, 800);
+  await look(c, 'pruef-start');
+  for (const n of ['eine richtige', 'eine falsch gerechnete', 'eine gefälschte']) { await c.getByRole('button', { name: n }).click(); await c.locator('.book tr', { has: c.locator('[aria-current]') }).count(); await c.waitForTimeout(900); await look(c, `pruef-${n.split(' ')[1]}`); }
+  const phone = await visit(360, 740, { isMobile: true, hasTouch: true });
+  await phone.getByRole('button', { name: 'eine gefälschte' }).tap();
+  await phone.waitForTimeout(900);
+  await look(phone, 'telefon');
+  console.log('✓ Barrierefreiheit und Telefon');
+} finally {
+  await browser.close();
+  server.close();
+}
+// zwei Meldungen von pdf.js zur absichtlich kaputten Datei zählen nicht
+const real = [...new Set(problems)].filter((x) => !/Indexing all PDF objects|^Konsole: \w{1,3}$/.test(x));
+console.log(real.length ? `\nAuffällig:\n${real.join('\n')}` : '\nKeine Auffälligkeiten.');
