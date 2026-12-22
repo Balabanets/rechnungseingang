@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run check && npm run build && node tests/official.mts && node tests/make.mts
+RUN npm run build && npm run check && node tests/official.mts && node tests/make.mts
 
 FROM caddy:2-alpine
 # Port 8080 braucht keine Sonderrechte. Mit ihnen startet Caddy nicht, wenn der Container alle Rechte abgibt.

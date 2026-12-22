@@ -6,6 +6,9 @@
 
 # Es werden keine Zugriffe aufgezeichnet: ohne "log" schreibt Caddy keine
 :8080 {
+	# Der Proxy davor nimmt auch unverschlüsselte Aufrufe an
+	@offen header X-Forwarded-Proto http
+	redir @offen https://{host}{uri} permanent
 	root * /srv
 	encode zstd gzip
 	header {
