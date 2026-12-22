@@ -4,8 +4,8 @@ import { HOST, type Page } from './frame.ts';
 const app = (name: string, description: string, path: string) => ({ '@context': 'https://schema.org', '@type': 'WebApplication', name, description, url: `${HOST}/${path}`, inLanguage: 'de', applicationCategory: 'BusinessApplication', operatingSystem: 'Browser', offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' }, provider: { '@type': 'Organization', name: 'Balabanets KI & Solution', url: 'https://balabanets.uk' } });
 const OFFLINE = '<p class="small"><button type="button" class="link" id="offline" hidden></button> <span id="offline-state" role="status"></span></p>';
 const samples: [string, string][] = [['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['abgefangen.eml', 'eine abgefangene E-Mail'], ['falsch-gerechnet.xml', 'eine falsch gerechnete'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler'], ['mit-anlage.xml', 'eine mit Anlage und Skonto'], ['nur-minimum.pdf', 'eine, die nicht als E-Rechnung zählt']];
-/** Dateien öffnen, Ergebnis und Liste. Gehört zu app.js. */
-export const checker = (list: [string, string][]) => `<section class="drop" id="drop" aria-label="Rechnungen öffnen">
+/** Dateien öffnen, Ergebnis und Liste. Gehört zu app.js. Ohne `memory` gibt es kein Merkbuch. */
+export const checker = (list: [string, string][], memory = true) => `<section class="drop" id="drop" aria-label="Rechnungen öffnen">
     <p><label class="btn" for="files">Rechnungen öffnen</label> <span>oder hierher ziehen: PDF, XML, ganze E-Mails, ZIP-Archive und Ordner</span></p>
     <input class="sr" type="file" id="files" multiple accept=".pdf,.xml,.eml,.msg,.zip,.dat,.bin,application/pdf,text/xml,application/xml,message/rfc822,application/zip">
     <p class="samples">Zum Ausprobieren:
@@ -14,8 +14,7 @@ export const checker = (list: [string, string][]) => `<section class="drop" id="
     <p id="progress" role="status"></p>
   </section>
   <div id="view" aria-live="polite"></div>
-  <section id="book" class="book" hidden></section>
-  <section id="memory" class="book" hidden></section>`;
+  <section id="book" class="book" hidden></section>${memory ? '\n  <section id="memory" class="book" hidden></section>' : ''}`;
 export const home: Page = {
   path: '', title: 'E-Rechnung prüfen: XRechnung und ZUGFeRD lesen, prüfen, mit dem PDF vergleichen', script: 'app.js',
   description: 'Kostenlos und ohne Hochladen: E-Rechnung lesbar anzeigen, nach den amtlichen Regeln prüfen, PDF und Daten vergleichen. Mit klarer Antwort, ob Sie buchen und bezahlen können.',

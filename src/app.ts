@@ -87,8 +87,10 @@ function together(list: Entry[]) {
 }
 
 // ---------- Merkbuch ----------
-let book = memory.load() ?? memory.empty();
-let keep = memory.load() !== null;
+/** Im Rahmen auf fremden Websites gibt es kein Merkbuch */
+const NOTES = !!document.querySelector('#memory');
+let book = (NOTES && memory.load()) || memory.empty();
+let keep = NOTES && memory.load() !== null;
 /** Vorgeschichte der Beispiele: ihr Lieferant ist schon bekannt */
 let past = memory.empty();
 let trouble = '';
@@ -143,7 +145,7 @@ function turn(on: boolean) {
 }
 function redo() { weigh(); remember(); if (shown >= 0) show(shown); else notebook(); }
 addEventListener('storage', (e) => {
-  if (e.key !== memory.KEY && e.key !== null) return;
+  if (!NOTES || (e.key !== memory.KEY && e.key !== null)) return;
   const now = memory.load();
   keep = !!now;
   book = now ?? memory.empty();
@@ -245,8 +247,9 @@ ${qr ? `<section class="pay"><div class="qr"></div><div><h2>${t('Mit der Banking
   $('#report').addEventListener('click', (ev) => write(ev, async (m, f) => save(await m.report([e], f), 'application/pdf', `Prüfbericht ${safeName(v?.number || e.file, 'Rechnung')}.pdf`)));
   document.querySelector('#readable')?.addEventListener('click', (ev) => write(ev, async (m, f) => save(await m.readable(e, f), 'application/pdf', `${safeName(e.file.replace(/\.xml$/i, ''), 'Rechnung')} lesbar.pdf`)));
   document.querySelector('#copy')?.addEventListener('click', async (ev) => {
-    await navigator.clipboard.writeText(text);
-    (ev.target as HTMLElement).textContent = t('Kopiert');
+    const b = ev.target as HTMLElement;
+    // In fremden Rahmen kann die Zwischenablage gesperrt sein: dann ist der Text schon markiert
+    try { await navigator.clipboard.writeText(text); b.textContent = t('Kopiert'); } catch { getSelection()!.selectAllChildren($('.reply pre')); b.textContent = t('Markiert, jetzt mit Strg+C kopieren'); }
   });
   listing();
   notebook();

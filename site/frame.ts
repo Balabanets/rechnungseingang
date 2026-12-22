@@ -3,10 +3,10 @@ export const HOST = 'https://rechnung.balabanets.uk';
 export const STAND = '22. Dezember 2026';
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NAV: [string, string][] = [['', 'Prüfen'], ['schreiben/', 'Schreiben'], ['fehler/', 'Fehler nachschlagen'], ['ab-2027/', 'Was ab 2027 gilt']];
-const MORE: [string, string][] = [['xrechnung-oeffnen/', 'XRechnung öffnen'], ['handwerk/', 'E-Rechnung im Handwerk'], ['leitweg-id/', 'Leitweg-ID prüfen'], ['gefaelschte-rechnung/', 'Gefälschte Rechnung erkennen']];
-const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'";
+const MORE: [string, string][] = [['xrechnung-oeffnen/', 'XRechnung öffnen'], ['handwerk/', 'E-Rechnung im Handwerk'], ['leitweg-id/', 'Leitweg-ID prüfen'], ['gefaelschte-rechnung/', 'Gefälschte Rechnung erkennen'], ['einbinden/', 'Auf Ihrer Website einbinden']];
+const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'";
 
-export type Page = { path: string; title: string; description: string; body: string; script?: string; data?: object; hidden?: boolean };
+export type Page = { path: string; title: string; description: string; body: string; script?: string; data?: object; hidden?: boolean; /** Ohne Kopf und Fuß, Verweise öffnen ein neues Fenster */ bare?: boolean };
 export function render(p: Page) {
   const body = p.body.replace(/(§|Abs\.|Nr\.|Rn\.) (?=\d)/g, '$1\u00a0');
   const up = '../'.repeat(p.path.split('/').length - 1);
@@ -31,18 +31,18 @@ ${p.hidden ? '<meta name="robots" content="noindex">' : `<link rel="canonical" h
 <meta name="theme-color" content="#20303d">
 <link rel="icon" href="${up}icon.svg" type="image/svg+xml">
 <link rel="manifest" href="${up}app.webmanifest">
-<link rel="stylesheet" href="${up}app.css">
+<link rel="stylesheet" href="${up}app.css">${p.bare ? '\n<base target="_blank">' : ''}
 ${p.data ? `<script type="application/ld+json">${JSON.stringify(p.data).replace(/</g, '\\u003c')}</script>` : ''}
 </head>
-<body>
-<a class="skip" href="#inhalt">Zum Inhalt</a>
+<body${p.bare ? ' class="bare"' : ''}>
+${p.bare ? body : `<a class="skip" href="#inhalt">Zum Inhalt</a>
 <nav class="nav" aria-label="Seiten"><ul>${links(NAV, section)}</ul></nav>
 ${body}
 <footer class="foot">
   <ul>${links(MORE)}</ul>
   <p>Kostenlos, ohne Anmeldung. Ein Angebot von <a href="https://balabanets.uk/de">Valerii Balabanets, Witten</a>. E-Rechnung in Ihrer Firma <a href="https://balabanets.uk/de#packages">einrichten lassen</a></p>
   <p><a href="https://balabanets.uk/de/impressum">Impressum</a> <a href="${up}datenschutz/">Datenschutz</a> <a href="${up}lizenzen/">Lizenzen</a></p>
-</footer>
+</footer>`}
 ${p.script ? `<script type="module" src="${up}${p.script}"></script>` : ''}
 </body>
 </html>

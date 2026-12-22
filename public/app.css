@@ -145,3 +145,8 @@ summary { cursor: pointer; padding: .3rem 0; } details .grid { margin-top: .6rem
 #done { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; } #done:empty { display: none; } #done .verdict p { max-width: 44rem; }
 @media (max-width: 60rem) { .quiz { grid-template-columns: minmax(0, 1fr); } .paper { grid-template-columns: minmax(0, 1fr); } #items li, [data-mode] #items li { grid-template-columns: repeat(6, minmax(0, 1fr)); } #items li > :first-child { grid-column: 1 / -1; } #items li > :nth-child(-n + 5):not(:first-child) { grid-column: span 3; } #items output { grid-column: 1 / 5; text-align: left; } li > .drop-row { grid-column: 5 / -1; justify-self: end; } #attached .drop-row { justify-self: start; } #paid li, [data-mode] #paid li { grid-template-columns: repeat(6, minmax(0, 1fr)); } #paid li > :nth-child(-n + 4) { grid-column: span 3; } #paid output { grid-column: 1 / 5; text-align: left; } }
 @media (max-width: 34rem) { .rules li { grid-template-columns: minmax(0, 1fr); padding-inline: 1rem; } .text tbody:not(.fields *) :is(th, td) { display: block; width: auto; padding-right: 0; } .text tbody:not(.fields *) td { border-top: 0; padding-top: 0; } }
+
+/* ---------- Einbinden in fremde Websites ---------- */
+.code { font: 400 .875rem/1.6 PlexMono, 'Courier New', monospace; background: #eef2f4; padding: 1rem 1.2rem; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60rem; }
+.preview { width: 100%; height: 30rem; border: 0; box-shadow: 0 0 0 1px var(--rule); }
+.bare { min-height: 0; --edge: 1rem; } .bare main { padding-block: 1rem; gap: 1rem; } .bare .foot { padding-block: .8rem 1rem; }

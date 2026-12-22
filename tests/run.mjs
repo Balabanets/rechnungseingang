@@ -278,7 +278,7 @@ try {
     if (!fs.existsSync(/[\\/]$/.test(to) || href === '..' ? path.join(to, 'index.html') : to)) dead.add(`${file} → ${href}`);
   }
   assert.deepEqual([...dead], [], 'tote Verweise');
-  for (const [at, name] of [['schreiben/', 'schreiben'], ['fehler/', 'lexikon'], ['fehler/br-de-15/', 'fehlerseite'], ['ab-2027/', 'fristen'], ['handwerk/', 'handwerk'], ['xrechnung-oeffnen/', 'oeffnen'], ['leitweg-id/', 'leitweg'], ['gefaelschte-rechnung/', 'faelschung'], ['datenschutz/', 'datenschutz'], ['lizenzen/', 'lizenzen']])
+  for (const [at, name] of [['schreiben/', 'schreiben'], ['fehler/', 'lexikon'], ['fehler/br-de-15/', 'fehlerseite'], ['ab-2027/', 'fristen'], ['handwerk/', 'handwerk'], ['xrechnung-oeffnen/', 'oeffnen'], ['leitweg-id/', 'leitweg'], ['gefaelschte-rechnung/', 'faelschung'], ['einbinden/', 'einbinden'], ['rahmen/', 'rahmen'], ['datenschutz/', 'datenschutz'], ['lizenzen/', 'lizenzen']])
     for (const [size, o] of [[[1280, 900], {}], [[360, 740], { isMobile: true, hasTouch: true }]]) { const v = await visit(...size, o, at); await look(v, `${name}-${size[0]}`); await v.context().close(); }
   console.log('✓ Fehlerlexikon, Fristen, alle internen Verweise');
 

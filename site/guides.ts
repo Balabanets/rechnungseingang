@@ -1,6 +1,6 @@
-// Ratgeber: Fristen und Pflichtangaben, Handwerk, XRechnung öffnen, Leitweg-ID, gefälschte Rechnungen. Jede Aussage zum Recht stammt aus den Quellen am Ende der Seite.
+// Ratgeber: Fristen und Pflichtangaben, Handwerk, XRechnung öffnen, Leitweg-ID, gefälschte Rechnungen, Einbinden. Jede Aussage zum Recht stammt aus den Quellen am Ende der Seite.
 import { DUTY_FIELDS, FIELDS } from './fields.ts';
-import { head, HOST, sources, STAND, table, type Page } from './frame.ts';
+import { esc, head, HOST, sources, STAND, table, type Page } from './frame.ts';
 import { checker } from './tools.ts';
 
 const BMF = 'https://www.bundesfinanzministerium.de/Content/DE/';
@@ -199,4 +199,44 @@ ${sources([
   ])}
 </article></main>`,
 };
-export const guides = [deadlines, crafts, open, route, forged];
+const embed: Page = {
+  path: 'einbinden/', title: 'E-Rechnungen prüfen auf der eigenen Website: Prüfung kostenlos einbinden', script: 'embed.js',
+  description: 'Für Steuerberater, Innungen und Verbände: Ihre Mandanten und Mitglieder prüfen E-Rechnungen direkt auf Ihrer Website. Kostenlos, ohne Vertrag, die Dateien bleiben im Browser.',
+  body: `${head('Die Prüfung auf Ihrer Website', '<p>Ihre Mandanten oder Mitglieder prüfen E-Rechnungen direkt bei Ihnen. Kostenlos und ohne Vertrag.</p><p><strong>Die Dateien verlassen auch dort den Browser nicht.</strong></p>')}
+<main id="inhalt"><article class="text">
+<h2>Einbinden</h2>
+<p>Diesen Code an die Stelle der Seite setzen, an der die Prüfung stehen soll. Die Höhe passt sich von allein an.</p>
+<pre class="code" tabindex="0" id="code-frame">${esc(`<iframe id="e-rechnung" src="${HOST}/rahmen/" title="E-Rechnung prüfen" allow="clipboard-write" referrerpolicy="no-referrer" style="width:100%;height:480px;border:0"></iframe>
+<script>addEventListener('message', (e) => { if (e.origin === '${HOST}' && e.data.hoehe) document.getElementById('e-rechnung').style.height = e.data.hoehe + 'px'; });</script>`)}</pre>
+<p><button type="button" class="btn" data-copy="code-frame">Code kopieren</button></p>
+<p>Ohne die zweite Zeile geht es auch, dann hat der Rahmen eine feste Höhe.</p>
+<h2>Oder nur verlinken</h2>
+<pre class="code" tabindex="0" id="code-link">${esc(`<a href="${HOST}/">E-Rechnung kostenlos prüfen</a>`)}</pre>
+<p><button type="button" class="btn quiet" data-copy="code-link">Code kopieren</button></p>
+<h2>So sieht es aus</h2>
+</article>
+<iframe class="preview" src="../rahmen/" title="E-Rechnung prüfen, Vorschau" loading="lazy" allow="clipboard-write"></iframe>
+<article class="text">
+<h2>Für Ihren Datenschutzbeauftragten</h2>
+${table([
+    ['Rechnungen', 'Sie werden nur im Browser des Besuchers gelesen und nie übertragen. Es gibt keinen Server, der sie annimmt.'],
+    ['Beim Laden', 'Der Browser des Besuchers überträgt wie bei jeder eingebundenen Seite IP-Adresse, Uhrzeit und Browserkennung. Von welcher Seite er kommt, erfährt dieser Dienst nicht.'],
+    ['Cookies und Speicher', 'Keine. Das Merkbuch für Lieferanten gibt es nur auf der Hauptseite, nicht im Rahmen.'],
+    ['Weg', 'Die Seite läuft über das Netz von Cloudflare, Inc. auf einem eigenen Server in Deutschland.'],
+  ])}
+<p>Ein Satz für Ihre Datenschutzerklärung:</p>
+<pre class="code" tabindex="0" id="code-text">Auf dieser Seite ist die Prüfung für E-Rechnungen von Valerii Balabanets (rechnung.balabanets.uk) eingebunden. Beim Laden überträgt Ihr Browser Ihre IP-Adresse an diesen Dienst, der über das Netz von Cloudflare, Inc. ausgeliefert wird. Rechnungen, die Sie dort öffnen, werden nur in Ihrem Browser gelesen und nicht übertragen. Es werden keine Cookies gesetzt.</pre>
+<p><button type="button" class="btn quiet" data-copy="code-text">Text kopieren</button></p>
+<h2>Bedingungen</h2>
+<p>Sie dürfen den Rahmen auf jeder Website einsetzen, auch geschäftlich. Der Hinweis auf die Herkunft unter der Prüfung bleibt stehen. Das Ergebnis ist keine Steuerberatung, und eine Garantie, dass die Seite immer erreichbar ist, gibt es bei einem kostenlosen Angebot nicht.</p>
+<h2>Mit Ihrem Namen und unter Ihrer Adresse?</h2>
+<p>Die Prüfung lässt sich auch als eigene Seite auf Ihrem Server einrichten, mit Ihrem Logo und Ihren Farben. <a href="https://balabanets.uk/de#contact">Schreiben Sie mir</a>, was Sie brauchen.</p>
+</article></main>`,
+};
+/** Die Prüfung ohne Kopf und Navigation, für fremde Websites. Ohne Merkbuch: Dort gehört der Speicher des Browsers nicht zu dieser Seite. */
+const framed: Page = {
+  path: 'rahmen/', title: 'E-Rechnung prüfen', description: 'Prüfung für E-Rechnungen zum Einbinden in andere Websites.', script: 'rahmen.js', hidden: true, bare: true,
+  body: `<h1 class="sr">E-Rechnung prüfen</h1><main id="inhalt">${checker([['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler']], false)}</main>
+<footer class="foot"><p>Die Datei verlässt Ihren Rechner nicht. Ein Angebot von <a href="../">rechnung.balabanets.uk</a></p><p><a href="https://balabanets.uk/de/impressum">Impressum</a> <a href="../datenschutz/">Datenschutz</a></p></footer>`,
+};
+export const guides = [deadlines, crafts, open, route, forged, embed, framed];
