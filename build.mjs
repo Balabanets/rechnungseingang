@@ -5,13 +5,16 @@ import zlib from 'node:zlib';
 import { compile, levels, schemas } from './rules/compile.ts';
 import { buildEngine } from './rules/engine.mjs';
 import { samples } from './samples.ts';
-import { HOST, pages, render, sitemap } from './site/pages.ts';
+import crypto from 'node:crypto';
+import { HOST, render } from './site/frame.ts';
+import { pages, sitemap } from './site/pages.ts';
 import { home, write } from './site/tools.ts';
 
 buildEngine();
 fs.rmSync('dist', { recursive: true, force: true });
 fs.cpSync('public', 'dist', { recursive: true });
-await build({ entryPoints: { app: 'src/app.ts', worker: 'src/worker.ts', write: 'src/write.ts', paper: 'src/print.ts', find: 'src/find.ts', duty: 'src/duty.ts' }, outdir: 'dist', bundle: true, format: 'esm', minify: true, target: 'es2023', charset: 'utf8', legalComments: 'linked', external: ['module', 'node:*', 'fs', 'path', 'url'] });
+// Was mehrere Seiten brauchen, landet in gemeinsamen Teilen. PDF-Erzeugung und Prüfbericht werden so erst bei Bedarf geladen.
+await build({ entryPoints: Object.fromEntries(['app', 'worker', 'write', 'find', 'duty', 'route'].map((n) => [n, `src/${n}.ts`])), outdir: 'dist', bundle: true, splitting: true, chunkNames: 'teil-[hash]', format: 'esm', minify: true, target: 'es2023', charset: 'utf8', legalComments: 'linked', external: ['module', 'node:*', 'fs', 'path', 'url'] });
 const pdfjs = 'node_modules/pdfjs-dist';
 fs.copyFileSync(`${pdfjs}/build/pdf.worker.min.mjs`, 'dist/pdf.worker.min.mjs');
 for (const x of ['standard_fonts', 'wasm', 'iccs', 'cmaps']) fs.cpSync(`${pdfjs}/${x}`, `dist/${x}`, { recursive: true });
@@ -36,6 +39,12 @@ for (const p of all) {
 }
 fs.writeFileSync('dist/sitemap.xml', sitemap(all));
 fs.writeFileSync('dist/robots.txt', `User-agent: *\nAllow: /\nSitemap: ${HOST}/sitemap.xml\n`);
+fs.writeFileSync('dist/app.webmanifest', JSON.stringify({ name: 'E-Rechnung prüfen und schreiben', short_name: 'E-Rechnung', lang: 'de', start_url: './', scope: './', display: 'standalone', background_color: '#d5dde2', theme_color: '#20303d', icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }] }));
+// Dateien für die Nutzung ohne Internet: alles, was die Werkzeuge brauchen, vom Lexikon nur die Übersicht
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`]));
+const offline = walk('dist').filter((f) => !/\/fehler\/.+\/|LEGAL\.txt|lizenzen|LICENSE|vorschau|sitemap|robots|404/.test(f)).sort();
+const version = crypto.createHash('sha256').update(offline.map((f) => f + crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')).join()).digest('hex').slice(0, 12);
+fs.writeFileSync('dist/sw.js', fs.readFileSync('src/sw.js', 'utf8').replace('VERSION', version).replace('FILES', JSON.stringify(offline.map((f) => f.replace(/^dist\//, '').replace(/(^|\/)index\.html$/, '$1') || './'))));
 console.log(`dist fertig, ${all.length} Seiten`);
 
 /** WOFF 1 ist TrueType mit einzeln gepackten Tabellen */

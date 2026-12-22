@@ -1,8 +1,6 @@
 import type { Inspection } from './inspect.ts';
 import type { Answer } from './worker.ts';
 
-export const RAN: Record<string, string> = { Schema: 'amtliches Schema', 'EN 16931': 'EN 16931', XRechnung: 'XRechnung 3.0' };
-
 /** Die amtliche Prüfung läuft in einem eigenen Prozess des Browsers, damit die Seite bedienbar bleibt */
 let worker: Promise<Worker> | undefined;
 const waiting = new Map<number, (a: Answer) => void>();

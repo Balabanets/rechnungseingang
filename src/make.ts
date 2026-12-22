@@ -2,16 +2,34 @@
 import { day, ibanOk, vatIdOk } from './check.ts';
 
 export type Item = { name: string; qty: string; unit: string; price: string; rate: string };
+/** Abschlag, der in der Schlussrechnung abgezogen wird */
+export type Paid = { number: string; date: string; net: string; tax: string };
+export type Attachment = { name: string; bytes: Uint8Array };
 export type Draft = {
+  kind: keyof typeof KINDS;
   format: 'zugferd' | 'xrechnung';
   /** Umsatzsteuer: gewöhnlich, Kleinunternehmer nach § 19 oder Steuerschuldnerschaft des Kunden nach § 13b */
   mode: 'normal' | 'small' | 'reverse';
   seller: { name: string; street: string; zip: string; city: string; taxNo: string; vatId: string; person: string; phone: string; mail: string; iban: string };
   buyer: { name: string; street: string; zip: string; city: string; vatId: string; mail: string; ref: string };
+  /** Versteuerung nach vereinnahmten Entgelten, ab 2028 Pflichtangabe nach § 14 Abs. 4 Nr. 6a UStG */
+  ist: boolean;
+  /** Bauleistung: Behörden verlangen dafür eigene Codes */
+  works: boolean;
+  order: string; contract: string;
   number: string; date: string; from: string; to: string; due: string; note: string; discount: string; prepaid: string;
   /** Nummer und Datum der Rechnung, die berichtigt wird */
-  fixes: string; fixesDate: string; items: Item[];
+  fixes: string; fixesDate: string; items: Item[]; paid: Paid[]; files: Attachment[];
 };
+/** Art der Rechnung mit ihrem Code in BT-3. 326 nennt die Zuordnungstabelle von KoSIT und FeRD für Teilrechnungen. */
+export const KINDS = { invoice: ['380', 'Rechnung'], part: ['326', 'Abschlagsrechnung'], final: ['380', 'Schlussrechnung'], fix: ['384', 'Rechnungskorrektur'] } as const;
+/** Abschlags- und Schlussrechnung über Bauleistungen an Behörden: https://www.e-rechnung-bund.de/faq */
+const WORKS: Partial<Record<Draft['kind'], string>> = { part: '875', final: '877' };
+export const code = (d: Draft) => (d.works && d.format === 'xrechnung' && WORKS[d.kind]) || KINDS[d.kind][0];
+/** Dateien, die eine E-Rechnung als Anlage enthalten darf (BR-CL-24) */
+export const MIME: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', csv: 'text/csv', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ods: 'application/vnd.oasis.opendocument.spreadsheet' };
+export const mime = (name: string) => MIME[name.split('.').at(-1)!.toLowerCase()];
+export const LIMIT = 5_000_000;
 export const UNITS: [string, string][] = [['H87', 'Stück'], ['HUR', 'Std.'], ['DAY', 'Tage'], ['MON', 'Monate'], ['LS', 'pauschal'], ['MTR', 'm'], ['MTK', 'm²'], ['MTQ', 'm³'], ['KGM', 'kg'], ['LTR', 'l'], ['KMT', 'km'], ['SET', 'Satz']];
 export const SMALL = 'Steuerbefreiung für Kleinunternehmer nach § 19 UStG';
 export const REVERSE = 'Steuerschuldnerschaft des Leistungsempfängers';
@@ -47,8 +65,27 @@ export function totals(d: Draft) {
   });
   const add = (k: 'lines' | 'discount' | 'base' | 'tax') => rates.reduce((a, r) => a + r[k], 0n);
   const [sum, discount, net, tax] = [add('lines'), add('discount'), add('base'), add('tax')];
-  const prepaid = div(num(d.prepaid) ?? 0n, 100n);
-  return { lines, percent, rates, sum, discount, net, tax, gross: net + tax, prepaid, due: net + tax - prepaid };
+  const cent = (s: string) => div(num(s) ?? 0n, 100n);
+  const paid = d.kind === 'final' ? d.paid.map((p) => { const [n, x] = [cent(p.net), d.mode === 'normal' ? cent(p.tax) : 0n]; return { net: n, tax: x, gross: n + x }; }) : [];
+  const less = (k: 'net' | 'tax' | 'gross') => paid.reduce((a, p) => a + p[k], 0n);
+  const prepaid = d.kind === 'final' ? less('gross') : d.kind === 'part' ? 0n : cent(d.prepaid);
+  return { lines, percent, rates, sum, discount, net, tax, gross: net + tax, paid, prepaid, due: net + tax - prepaid, rest: { net: net - less('net'), tax: tax - less('tax') } };
+}
+const quote = (list: string[]) => list.map((n) => `„${n}“`).join(', ').replace(/, (?=[^,]*$)/, ' und ');
+/**
+ * Sätze, die außer dem eigenen Hinweis in BT-22 stehen müssen. `paid`: Abschläge mit der Steuer darauf (§ 14 Abs. 5 UStG, BMF-Schreiben vom 15.10.2026, Rn. 3).
+ * `files`: ausdrücklicher Hinweis auf die Anlage (Rn. 14). `prepaid`: Gab es über die Anzahlung keine Rechnung, ist nichts weiter zu nennen, aber der Empfänger muss das wissen.
+ */
+export function remarks(d: Draft) {
+  const t = totals(d);
+  const say = (net: bigint, tax: bigint) => (d.mode === 'normal' ? `netto ${euro(net)}, Umsatzsteuer ${euro(tax)}` : euro(net));
+  return {
+    part: d.kind === 'part' ? 'Dies ist eine Abschlagsrechnung. Die Leistung ist noch nicht vollständig erbracht.' : '',
+    prepaid: t.prepaid > 0n && t.prepaid < t.gross && !t.paid.length ? `Schon gezahlt sind ${euro(t.prepaid)}. Über diese Anzahlung gibt es keine eigene Rechnung.` : '',
+    files: d.files.length ? `Einzelheiten zur Leistung stehen in ${d.files.length > 1 ? 'den eingebetteten Anlagen' : 'der eingebetteten Anlage'} ${quote(d.files.map((f) => f.name))}.` : '',
+    ist: d.ist && d.mode === 'normal' ? 'Versteuerung nach vereinnahmten Entgelten' : '',
+    paid: t.paid.length ? `Abgezogene Abschläge:\n${d.paid.map((p, i) => `Rechnung ${p.number.trim()} vom ${day(p.date)}: ${say(t.paid[i].net, t.paid[i].tax)}`).join('\n')}\nVerbleibender Betrag: ${say(t.rest.net, t.rest.tax)}` : '',
+  };
 }
 
 // ---------- Vollständigkeit ----------
@@ -86,12 +123,24 @@ export function problems(d: Draft): Problem[] {
   if (d.mode === 'reverse') need('buyer.vatId', b.vatId, 'Bei § 13b wird die Umsatzsteuer-ID des Kunden gebraucht.');
   need('number', d.number, 'Rechnungsnummer fehlt.');
   need('date', d.date, 'Datum fehlt.');
-  need('from', d.from, 'Ohne Zeitpunkt der Leistung ist die Rechnung unvollständig.');
+  // Bei Abschlägen vor der Leistung gibt es noch keinen Zeitpunkt (§ 14 Abs. 4 Nr. 6 UStG)
+  if (d.kind !== 'part' || d.to) need('from', d.from, d.to ? 'Beginn des Zeitraums fehlt.' : 'Ohne Zeitpunkt der Leistung ist die Rechnung unvollständig.');
   if (d.to && d.to < d.from) no('to', 'Das Ende liegt vor dem Beginn.');
   if (need('due', d.due, 'Zahlungsziel fehlt.') && d.due < d.date) no('due', 'Das Zahlungsziel liegt vor dem Rechnungsdatum.');
   if (d.discount && !(num(d.discount)! >= 0n && num(d.discount)! < 100n * E4)) no('discount', 'Prozentsatz zwischen 0 und 100 eintragen.');
   if (d.prepaid && !(num(d.prepaid)! >= 0n)) no('prepaid', 'Betrag wie 250,00 eintragen.');
-  if (d.fixesDate && !d.fixes.trim()) no('fixes', 'Nummer der alten Rechnung fehlt.');
+  if (d.kind === 'fix') need('fixes', d.fixes, 'Nummer der alten Rechnung fehlt.');
+  if (d.kind === 'final') {
+    if (!d.paid.length) no('paid', 'Mindestens einen Abschlag eintragen.');
+    d.paid.forEach((p, n) => {
+      need(`paid.${n}.number`, p.number, 'Nummer fehlt.');
+      need(`paid.${n}.date`, p.date, 'Datum fehlt.');
+      if (!(num(p.net)! > 0n)) no(`paid.${n}.net`, 'Betrag wie 1.000,00 eintragen.');
+      if (d.mode === 'normal' && !(num(p.tax) !== null && num(p.tax)! >= 0n)) no(`paid.${n}.tax`, 'Umsatzsteuer eintragen.');
+    });
+  }
+  for (const f of d.files) if (!mime(f.name)) no('files', `„${f.name}“ darf keine Anlage sein. Erlaubt sind PDF, PNG, JPG, CSV, XLSX und ODS.`);
+  if (d.files.reduce((a, f) => a + f.bytes.length, 0) > LIMIT) no('files', 'Alle Anlagen zusammen dürfen höchstens 5 MB groß sein, sonst weisen viele Postfächer die Rechnung ab.');
   if (!d.items.length) no('items', 'Mindestens eine Position eintragen.');
   d.items.forEach((i, n) => {
     need(`items.${n}.name`, i.name, 'Bezeichnung fehlt.');
@@ -106,8 +155,10 @@ export function problems(d: Draft): Problem[] {
 export const PROFILE = { zugferd: 'urn:cen.eu:en16931:2017', xrechnung: 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0' };
 /** Nur Zeichen, die in XML erlaubt sind */
 const x = (s: string) => s.trim().replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const base64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 export function cii(d: Draft) {
   const t = totals(d);
+  const notes = [d.note, ...Object.values(remarks(d))].filter((n) => n.trim());
   const { seller: s, buyer: b } = d;
   const el = (tag: string, content: string, attr = '') => (content ? `<ram:${tag}${attr}>${content}</ram:${tag}>` : '');
   const when = (iso: string) => (iso ? `<udt:DateTimeString format="102">${iso.replace(/-/g, '')}</udt:DateTimeString>` : '');
@@ -129,21 +180,23 @@ export function cii(d: Draft) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
 <rsm:ExchangedDocumentContext>${d.format === 'xrechnung' ? el('BusinessProcessSpecifiedDocumentContextParameter', el('ID', 'urn:fdc:peppol.eu:2017:poacc:billing:01:1.0')) : ''}${el('GuidelineSpecifiedDocumentContextParameter', el('ID', PROFILE[d.format]))}</rsm:ExchangedDocumentContext>
-<rsm:ExchangedDocument>${el('ID', x(d.number))}${el('TypeCode', d.fixes ? '384' : '380')}${el('IssueDateTime', when(d.date))}${el('IncludedNote', el('Content', x(d.note)))}</rsm:ExchangedDocument>
+<rsm:ExchangedDocument>${el('ID', x(d.number))}${el('TypeCode', code(d))}${el('IssueDateTime', when(d.date))}${notes.map((n) => el('IncludedNote', el('Content', x(n)))).join('')}</rsm:ExchangedDocument>
 <rsm:SupplyChainTradeTransaction>
 ${lines.join('\n')}
 ${el('ApplicableHeaderTradeAgreement', `${el('BuyerReference', x(b.ref))}
 ${el('SellerTradeParty', (s.vatId.trim() ? '' : el('ID', x(s.taxNo))) + el('Name', x(s.name)) + contact + address(s) + reach(s.mail) + reg(x(s.taxNo), 'FC') + reg(bare(s.vatId), 'VA'))}
-${el('BuyerTradeParty', el('Name', x(b.name)) + address(b) + reach(b.mail, b.ref) + reg(bare(b.vatId), 'VA'))}`)}
+${el('BuyerTradeParty', el('Name', x(b.name)) + address(b) + reach(b.mail, b.ref) + reg(bare(b.vatId), 'VA'))}
+${el('BuyerOrderReferencedDocument', el('IssuerAssignedID', x(d.order)))}${el('ContractReferencedDocument', el('IssuerAssignedID', x(d.contract)))}
+${d.files.map((f, n) => el('AdditionalReferencedDocument', el('IssuerAssignedID', `Anlage ${n + 1}`) + el('TypeCode', '916') + el('Name', x(f.name)) + el('AttachmentBinaryObject', base64(f.bytes), ` mimeCode="${mime(f.name)}" filename="${x(f.name)}"`))).join('\n')}`)}
 <ram:ApplicableHeaderTradeDelivery>${period ? '' : el('ActualDeliverySupplyChainEvent', el('OccurrenceDateTime', when(d.from)))}</ram:ApplicableHeaderTradeDelivery>
 ${el('ApplicableHeaderTradeSettlement', `${el('PaymentReference', x(d.number))}${el('InvoiceCurrencyCode', 'EUR')}
 ${el('SpecifiedTradeSettlementPaymentMeans', el('TypeCode', '58') + el('PayeePartyCreditorFinancialAccount', el('IBANID', bare(s.iban)) + el('AccountName', x(s.name))))}
-${t.rates.map((r) => el('ApplicableTradeTax', el('CalculatedAmount', two(r.tax)) + el('TypeCode', 'VAT') + el('ExemptionReason', x(r.reason)) + el('BasisAmount', two(r.base)) + el('CategoryCode', r.cat) + el('ExemptionReasonCode', r.cat === 'AE' ? 'VATEX-EU-AE' : '') + el('RateApplicablePercent', r.rate))).join('\n')}
+${t.rates.map((r) => el('ApplicableTradeTax', el('CalculatedAmount', two(r.tax)) + el('TypeCode', 'VAT') + el('ExemptionReason', x(r.reason)) + el('BasisAmount', two(r.base)) + el('CategoryCode', r.cat) + el('ExemptionReasonCode', r.cat === 'AE' ? 'VATEX-EU-AE' : '') + el('DueDateTypeCode', remarks(d).ist ? '72' : '') + el('RateApplicablePercent', r.rate))).join('\n')}
 ${period ? el('BillingSpecifiedPeriod', el('StartDateTime', when(d.from)) + el('EndDateTime', when(d.to))) : ''}
 ${t.rates.filter((r) => r.discount).map((r) => el('SpecifiedTradeAllowanceCharge', '<ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator>' + el('CalculationPercent', plain(t.percent)) + el('BasisAmount', two(r.lines)) + el('ActualAmount', two(r.discount)) + el('ReasonCode', '95') + el('Reason', 'Rabatt') + el('CategoryTradeTax', el('TypeCode', 'VAT') + category(r)))).join('\n')}
 ${el('SpecifiedTradePaymentTerms', el('Description', `Zahlbar bis ${day(d.due)}`) + el('DueDateDateTime', when(d.due)))}
 ${el('SpecifiedTradeSettlementHeaderMonetarySummation', el('LineTotalAmount', two(t.sum)) + (t.discount ? el('AllowanceTotalAmount', two(t.discount)) : '') + el('TaxBasisTotalAmount', two(t.net)) + el('TaxTotalAmount', two(t.tax), ' currencyID="EUR"') + el('GrandTotalAmount', two(t.gross)) + (t.prepaid ? el('TotalPrepaidAmount', two(t.prepaid)) : '') + el('DuePayableAmount', two(t.due)))}
-${d.fixes ? el('InvoiceReferencedDocument', el('IssuerAssignedID', x(d.fixes)) + (d.fixesDate ? `<ram:FormattedIssueDateTime><qdt:DateTimeString xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100" format="102">${d.fixesDate.replace(/-/g, '')}</qdt:DateTimeString></ram:FormattedIssueDateTime>` : '')) : ''}`)}
+${d.kind === 'fix' ? el('InvoiceReferencedDocument', el('IssuerAssignedID', x(d.fixes)) + (d.fixesDate ? `<ram:FormattedIssueDateTime><qdt:DateTimeString xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100" format="102">${d.fixesDate.replace(/-/g, '')}</qdt:DateTimeString></ram:FormattedIssueDateTime>` : '')) : ''}`)}
 </rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>
 `.replace(/\n{2,}/g, '\n');
 }

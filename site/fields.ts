@@ -15,6 +15,7 @@ export const FIELDS: Record<string, [string, string, string]> = {
   'BT-2': ['Ausstellungsdatum', 'IssueDate', 'ExchangedDocument/IssueDateTime/DateTimeString'],
   'BT-3': ['Art des Belegs', 'InvoiceTypeCode', 'ExchangedDocument/TypeCode'],
   'BT-5': ['Währung', 'DocumentCurrencyCode', `${T}Settlement/InvoiceCurrencyCode`],
+  'BT-8': ['Zeitpunkt der Besteuerung', 'InvoicePeriod/DescriptionCode', `${T}Settlement/ApplicableTradeTax/DueDateTypeCode`],
   'BT-9': ['Fälligkeitsdatum', 'DueDate', `${T}Settlement/SpecifiedTradePaymentTerms/DueDateDateTime`],
   'BT-10': ['Käuferreferenz, Leitweg-ID', 'BuyerReference', `${T}Agreement/BuyerReference`],
   'BT-20': ['Zahlungsbedingungen', 'PaymentTerms/Note', `${T}Settlement/SpecifiedTradePaymentTerms/Description`],
@@ -76,8 +77,8 @@ export const FIELDS: Record<string, [string, string, string]> = {
   'BT-153': ['Bezeichnung', 'InvoiceLine/Item/Name', `${L}SpecifiedTradeProduct/Name`],
 };
 
-/** Pflichtangabe nach § 14 Abs. 4 UStG → Felder, in denen sie steht */
-export const DUTY_FIELDS: [number, string, string[]][] = [
-  [1, 'Vollständiger Name und vollständige Anschrift von Verkäufer und Käufer', ['BT-27', 'BT-35', 'BT-37', 'BT-38', 'BT-44', 'BT-50', 'BT-52', 'BT-53']], [2, 'Steuernummer oder Umsatzsteuer-ID des Verkäufers', ['BT-31', 'BT-32']], [3, 'Ausstellungsdatum', ['BT-2']], [4, 'Fortlaufende Rechnungsnummer', ['BT-1']],
-  [5, 'Menge und Art der Ware oder Umfang und Art der Leistung', ['BT-129', 'BT-130', 'BT-153']], [6, 'Zeitpunkt der Lieferung oder Leistung', ['BT-72', 'BT-73', 'BT-74']], [7, 'Entgelt, aufgeteilt nach Steuersätzen, und vereinbarte Nachlässe', ['BT-116', 'BT-92', 'BT-20']], [8, 'Steuersatz und Steuerbetrag oder Hinweis auf die Befreiung', ['BT-119', 'BT-117', 'BT-120']],
+/** Pflichtangabe nach § 14 Abs. 4 UStG → Felder, in denen sie steht. Nach der Zuordnungstabelle von KoSIT und FeRD, die das BMF empfiehlt. */
+export const DUTY_FIELDS: [number | string, string, string[]][] = [
+  [1, 'Vollständiger Name und vollständige Anschrift von Verkäufer und Käufer', ['BT-27', 'BT-35', 'BT-37', 'BT-38', 'BT-40', 'BT-44', 'BT-50', 'BT-52', 'BT-53', 'BT-55']], [2, 'Steuernummer oder Umsatzsteuer-ID des Verkäufers', ['BT-31', 'BT-32']], [3, 'Ausstellungsdatum', ['BT-2']], [4, 'Fortlaufende Rechnungsnummer', ['BT-1']],
+  [5, 'Menge und Art der Ware oder Umfang und Art der Leistung', ['BT-129', 'BT-130', 'BT-153']], [6, 'Zeitpunkt der Lieferung oder Leistung. Bei einem Monat: erster und letzter Tag', ['BT-72', 'BT-73', 'BT-74']], ['6a', 'Ab 2028: „Versteuerung nach vereinnahmten Entgelten“, wenn der Verkäufer so versteuert', ['BT-22', 'BT-8']], [7, 'Entgelt, aufgeteilt nach Steuersätzen, und vereinbarte Nachlässe', ['BT-116', 'BT-92', 'BT-20']], [8, 'Steuersatz und Steuerbetrag oder Hinweis auf die Befreiung', ['BT-119', 'BT-117', 'BT-120']],
 ];

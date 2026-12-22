@@ -1,18 +1,22 @@
 /** Seite „Schreiben“: das Formular ist das Blatt. Beim Erstellen läuft dieselbe Prüfung wie für fremde Rechnungen. */
 import { cents, check, compare, day, mismatches, withOfficial } from './check.ts';
-import { official, RAN } from './client.ts';
-import { cii, euro, german, next, num, problems, routing, routingOk, totals, UNITS, type Draft, type Problem } from './make.ts';
+import { official } from './client.ts';
+import { RAN } from './entry.ts';
+import { fonts, safeName, save } from './files.ts';
+import { cii, euro, german, KINDS, next, num, problems, routing, routingOk, totals, UNITS, type Attachment, type Draft, type Paid, type Problem } from './make.ts';
+import { offline } from './offline.ts';
 import { decode, readXml, type Invoice } from './read.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const form = $<HTMLFormElement>('#bill');
 const list = $('#items');
+const paid = $('#paid');
+let files: Attachment[] = [];
 const done = $('#done');
 const KEEP = 'rechnung-firma';
 /** PDF-Erzeugung und Vorschau sind groß und werden erst beim ersten Bedarf geladen */
-const heavy = () => import(new URL('paper.js', import.meta.url).href) as Promise<typeof import('./print.ts')>;
-const font = async (name: string) => new Uint8Array(await (await fetch(new URL(`fonts/${name}.ttf`, import.meta.url))).arrayBuffer());
+const heavy = () => import('./print.ts');
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const later = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return iso(d); };
 const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | RadioNodeList | null;
@@ -25,23 +29,31 @@ function addRow(i = { name: '', qty: '1', unit: 'H87', price: '', rate: '19' }) 
   list.append(li);
   return li;
 }
+function addPaid(p: Paid = { number: '', date: '', net: '', tax: '' }) {
+  const li = document.createElement('li');
+  li.innerHTML = `<label class="f"><span>Nummer der Abschlagsrechnung</span><input data-k="number" maxlength="60" value="${esc(p.number)}"></label><label class="f"><span>vom</span><input data-k="date" type="date" value="${esc(p.date)}"></label><label class="f"><span>Netto</span><input data-k="net" inputmode="decimal" value="${esc(p.net)}"></label><label class="f rate"><span>Umsatzsteuer</span><input data-k="tax" inputmode="decimal" value="${esc(p.tax)}"></label><output aria-label="Abschlag brutto"></output><button type="button" class="drop-row" aria-label="Abschlag entfernen">Entfernen</button>`;
+  paid.append(li);
+  return li;
+}
+const cells = (of: Element) => [...of.children].map((li) => Object.fromEntries([...li.querySelectorAll<HTMLInputElement>('[data-k]')].map((el) => [el.dataset.k, el.value])));
 function draft(): Draft {
   const part = (who: string, keys: string[]) => Object.fromEntries(keys.map((k) => [k, get(`${who}.${k}`)]));
   return {
-    format: get('format') as Draft['format'], mode: get('mode') as Draft['mode'],
+    format: get('format') as Draft['format'], mode: get('mode') as Draft['mode'], kind: get('kind') as Draft['kind'], ist: (field('ist') as HTMLInputElement).checked, works: (field('works') as HTMLInputElement).checked, order: get('order'), contract: get('contract'), files, paid: get('kind') === 'final' ? (cells(paid) as Paid[]) : [],
     seller: part('seller', ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail', 'iban']) as Draft['seller'], buyer: part('buyer', ['name', 'street', 'zip', 'city', 'vatId', 'mail', 'ref']) as Draft['buyer'],
     ...(Object.fromEntries(['number', 'date', 'from', 'to', 'due', 'note', 'discount', 'prepaid', 'fixes', 'fixesDate'].map((k) => [k, get(k)])) as Pick<Draft, 'number' | 'date' | 'from' | 'to' | 'due' | 'note' | 'discount' | 'prepaid' | 'fixes' | 'fixesDate'>),
-    items: [...list.children].map((li) => Object.fromEntries([...li.querySelectorAll<HTMLInputElement>('[data-k]')].map((el) => [el.dataset.k, el.value])) as Draft['items'][number]),
+    items: cells(list) as Draft['items'],
   };
 }
 /** Summen sofort zeigen, und was für Behörden zusätzlich Pflicht ist */
 function live() {
+  if (get('kind') === 'final' && !paid.children.length) addPaid();
   const d = draft();
   const t = totals(d);
-  form.dataset.format = d.format;
-  form.dataset.mode = d.mode;
+  Object.assign(form.dataset, { format: d.format, mode: d.mode, kind: d.kind });
+  [...paid.children].forEach((li, n) => { li.querySelector('output')!.textContent = t.paid[n]?.gross ? euro(t.paid[n].gross) : ''; });
   [...list.children].forEach((li, n) => { li.querySelector('output')!.textContent = num(d.items[n].price) === null || num(d.items[n].qty) === null ? '' : euro(t.lines[n]); });
-  const rows: [string, bigint, boolean?][] = [...(t.discount ? [['Summe der Positionen', t.sum], [`Rabatt ${german(t.percent)} %`, -t.discount]] as [string, bigint][] : []), ['Netto', t.net], ...(d.mode === 'normal' ? t.rates.map((r): [string, bigint] => [`Umsatzsteuer ${r.rate} %`, r.tax]) : []), ['Rechnungsbetrag', t.gross, true], ...(t.prepaid ? [['Noch zu zahlen', t.due, true]] as [string, bigint, boolean][] : [])];
+  const rows: [string, bigint, boolean?][] = [...(t.discount ? [['Summe der Positionen', t.sum], [`Rabatt ${german(t.percent)} %`, -t.discount]] as [string, bigint][] : []), ['Netto', t.net], ...(d.mode === 'normal' ? t.rates.map((r): [string, bigint] => [`Umsatzsteuer ${r.rate} %`, r.tax]) : []), ['Rechnungsbetrag', t.gross, true], ...(t.paid.length ? [['Abzüglich Abschläge', -t.prepaid]] as [string, bigint][] : []), ...(t.prepaid ? [['Noch zu zahlen', t.due, true]] as [string, bigint, boolean][] : [])];
   $('#sums').innerHTML = rows.map(([k, v, b]) => `<div${b ? ' class="total"' : ''}><dt>${k}</dt><dd>${euro(v)}</dd></div>`).join('');
 }
 function mark(list2: Problem[]) {
@@ -49,8 +61,8 @@ function mark(list2: Problem[]) {
   form.querySelectorAll('[aria-invalid]').forEach((e) => { e.removeAttribute('aria-invalid'); e.removeAttribute('aria-describedby'); });
   let first: HTMLElement | undefined;
   for (const [name, text] of list2) {
-    const [, row, key] = name.match(/^items\.(\d+)\.(\w+)$/) ?? [];
-    const el = key ? list.children[Number(row)].querySelector<HTMLElement>(`[data-k=${key}]`)! : name === 'items' ? $('#add') : (field(name) as HTMLInputElement);
+    const [, table, row, key] = name.match(/^(items|paid)\.(\d+)\.(\w+)$/) ?? [];
+    const el = key ? (table === 'paid' ? paid : list).children[Number(row)].querySelector<HTMLElement>(`[data-k=${key}]`)! : name === 'items' ? $('#add') : name === 'files' ? $('#attach') : (field(name) as HTMLInputElement);
     first ??= el;
     if (el.hasAttribute('aria-invalid') || !el.closest('.f')) continue;
     const id = `e-${name.replace(/\./g, '-')}`;
@@ -62,14 +74,9 @@ function mark(list2: Problem[]) {
   $('#missing').textContent = list2.length ? `${list2.length === 1 ? 'Eine Angabe fehlt oder stimmt' : `${list2.length} Angaben fehlen oder stimmen`} nicht.` : '';
   first?.focus();
 }
-function save(bytes: Uint8Array | string, type: string, name: string) {
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes as BlobPart], { type })), download: name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
 const remember = () => {
   try {
-    if ($<HTMLInputElement>('#keep').checked) localStorage.setItem(KEEP, JSON.stringify({ seller: draft().seller, mode: get('mode') === 'small' ? 'small' : 'normal' }));
+    if ($<HTMLInputElement>('#keep').checked) localStorage.setItem(KEEP, JSON.stringify({ seller: draft().seller, mode: get('mode') === 'small' ? 'small' : 'normal', ist: draft().ist }));
     else localStorage.removeItem(KEEP);
   } catch { /* Speicher gesperrt: dann merkt sich die Seite eben nichts */ }
 };
@@ -89,18 +96,18 @@ async function create() {
     const v = readXml(xml);
     const result = await official(xml);
     const { paper, unknown, openPdf } = await heavy();
-    const [regular, bold] = await Promise.all([font('sans-400'), font('sans-600')]);
-    const odd = unknown(d, regular);
+    const type = await fonts();
+    const odd = unknown(d, type.regular);
     if (odd.length) { $('#missing').textContent = `Diese Zeichen lassen sich nicht drucken, bitte entfernen: ${odd.slice(0, 10).join(' ')}`; return; }
-    const bytes = await paper(d, xml, { regular, bold });
+    const bytes = await paper(d, xml, type);
     const pdf = await openPdf(bytes.slice());
     // Berichtigungen dürfen zurückliegen, deshalb zählen hier nur echte Fehler
     const findings = [...withOfficial(check(v), result, v).findings, ...mismatches(compare(v, pdf.text))].filter((f) => f.level !== 'hint');
-    const file = d.number.trim().replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '') || 'rechnung';
+    const file = safeName(d.number, 'Rechnung');
     const xr = d.format === 'xrechnung';
     done.innerHTML = findings.length
       ? `<section class="verdict bad"><h2 tabindex="-1">So noch nicht</h2><ul>${findings.map((f) => `<li class="error"><p>${esc(f.text)}</p><small>${esc(f.rule)}</small></li>`).join('')}</ul></section>`
-      : `<section class="verdict good"><div><h2 tabindex="-1">Rechnung ${esc(d.number)} ist fertig</h2><p>${esc(d.buyer.name)}, <b>${euro(totals(d).due)}</b>, fällig am ${day(d.due)}</p></div>
+      : `<section class="verdict good"><div><h2 tabindex="-1">${KINDS[d.kind][1]} ${esc(d.number)} ist fertig</h2><p>${esc(d.buyer.name)}, <b>${euro(totals(d).due)}</b>, fällig am ${day(d.due)}</p></div>
 ${xr && routing(d.buyer.ref) && !routingOk(d.buyer.ref) ? '<p class="tax">Die Prüfziffer der Leitweg-ID passt nicht. Bitte vergleichen Sie sie mit dem Auftrag, bevor Sie die Datei senden.</p>' : ''}
 <p><button type="button" class="btn" id="save">${xr ? 'XRechnung speichern' : 'PDF mit Rechnungsdaten speichern'}</button></p>
 <p>${xr ? 'Im Auftrag der Behörde steht, über welches Portal oder an welche E-Mail-Adresse Sie die Datei schicken.' : 'Schicken Sie genau diese Datei per E-Mail. Wer sie druckt und neu einscannt, verliert die Rechnungsdaten.'} Bewahren Sie sie acht Jahre lang auf. Sie dient auch als Vorlage für die nächste Rechnung.</p>
@@ -125,15 +132,24 @@ function template(v: Invoice) {
   const cats = new Set(v.vat.map((r) => r.cat));
   set('mode', cats.has('AE') ? 'reverse' : cats.has('E') && /19 UStG|Kleinunternehmer/.test(v.vat.map((r) => r.reason).join() + v.notes.join()) ? 'small' : 'normal');
   set('format', /xrechnung/i.test(v.profile) ? 'xrechnung' : 'zugferd');
+  set('kind', ['326', '386', '875'].includes(v.type) ? 'part' : 'invoice');
+  (field('ist') as HTMLInputElement).checked = v.notes.some((n) => /vereinnahmten Entgelten/i.test(n));
+  files = [];
+  attached();
+  paid.replaceChildren();
   for (const [who, p] of [['seller', v.seller], ['buyer', v.buyer]] as const) for (const k of ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail'] as const) set(`${who}.${k}`, p[k] || (who === 'seller' ? get(`seller.${k}`) : ''));
   set('seller.iban', v.pay.iban);
   set('buyer.ref', v.buyerRef);
+  set('order', v.order);
+  set('contract', v.more.find(([k]) => k === 'Vertrag')?.[1] ?? '');
+  (field('works') as HTMLInputElement).checked = /^87[5-7]$/.test(v.type);
   set('number', next(v.number));
   const days = Math.round((Date.parse(v.due) - Date.parse(v.date)) / 864e5);
   set('date', later(0));
   set('due', later(days >= 0 && days < 366 ? days : 14));
   for (const k of ['from', 'to', 'prepaid', 'fixes', 'fixesDate']) set(k, '');
-  set('note', v.notes.join('\n'));
+  // Sätze, die diese Seite selbst ergänzt, kommen bei der neuen Rechnung wieder von allein
+  set('note', v.notes.filter((n) => !/^(Dies ist eine Abschlagsrechnung|Einzelheiten zur Leistung stehen in|Versteuerung nach vereinnahmten|Abgezogene Abschläge)/.test(n)).join('\n'));
   set('discount', cents(v.sum.allowances) > 0 ? german(BigInt(Math.round((cents(v.sum.allowances) / cents(v.sum.lines)) * 1e6))) : '');
   list.replaceChildren();
   for (const l of v.lines.filter((x) => x.counts)) {
@@ -143,16 +159,62 @@ function template(v: Invoice) {
   if (!list.children.length) addRow();
   live();
 }
+async function invoice(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const xml = String.fromCharCode(...bytes.slice(0, 1024)).includes('%PDF-') ? (await (await heavy()).openPdf(bytes)).xml : decode(bytes);
+  if (!xml) throw new Error('ohne Daten');
+  return readXml(xml);
+}
+/** Abschlagsrechnungen öffnen statt abtippen */
+$('#paid-files').addEventListener('change', async (e) => {
+  const input = e.target as HTMLInputElement;
+  const bad: string[] = [];
+  const found: Invoice[] = [];
+  for (const f of input.files!) await invoice(f).then((v) => found.push(v), () => bad.push(f.name));
+  input.value = '';
+  const known = new Set(cells(paid).map((p) => p.number));
+  const amount = (s: string) => euro(BigInt(cents(s))).replace(/\s€$/, '');
+  for (const li of [...paid.children]) if (![...li.querySelectorAll('input')].some((i) => i.value)) li.remove();
+  for (const v of found.filter((x) => !known.has(x.number)).sort((a, b) => a.date.localeCompare(b.date))) addPaid({ number: v.number, date: v.date, net: amount(v.sum.net), tax: amount(v.sum.tax) });
+  // Kunde und Firma stehen schon in den Abschlägen
+  const last = found.at(-1);
+  if (last) for (const who of ['seller', 'buyer'] as const) if (!get(`${who}.name`)) for (const k of ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail'] as const) set(`${who}.${k}`, last[who][k]);
+  if (last && !get('seller.iban')) set('seller.iban', last.pay.iban);
+  if (last && !get('buyer.ref')) set('buyer.ref', last.buyerRef);
+  $('#from-paid').textContent = bad.length ? `Ohne Rechnungsdaten: ${bad.join(', ')}. Bitte von Hand eintragen.` : 'Übernommen.';
+  live();
+});
+/** Anlagen */
+function attached() {
+  $('#attached').innerHTML = files.map((f, i) => `<li>${esc(f.name)} <small>${Math.max(1, Math.round(f.bytes.length / 1000)).toLocaleString('de-DE')} KB</small> <button type="button" class="drop-row" data-off="${i}" aria-label="${esc(f.name)} entfernen">Entfernen</button></li>`).join('');
+}
+$('#attach').addEventListener('change', async (e) => {
+  const input = e.target as HTMLInputElement;
+  for (const f of input.files!) {
+    // Jeder Dateiname darf nur einmal vorkommen (BR-DE-22)
+    const [, stem, end] = safeName(f.name, 'Anlage').match(/^(.*?)(\.[^.]*)?$/)!;
+    let name = stem + (end ?? '');
+    for (let n = 2; files.some((x) => x.name.toLowerCase() === name.toLowerCase()); n++) name = `${stem} (${n})${end ?? ''}`;
+    files.push({ name, bytes: new Uint8Array(await f.arrayBuffer()) });
+  }
+  input.value = '';
+  attached();
+});
+$('#attached').addEventListener('click', (e) => {
+  const b = (e.target as Element).closest<HTMLElement>('[data-off]');
+  if (!b) return;
+  files.splice(Number(b.dataset.off), 1);
+  attached();
+  $('#attach').focus();
+});
+
 $('#template').addEventListener('change', async (e) => {
   const input = e.target as HTMLInputElement;
   const file = input.files?.[0];
   const say = $('#from-template');
   if (!file) return;
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const xml = String.fromCharCode(...bytes.slice(0, 1024)).includes('%PDF-') ? (await (await heavy()).openPdf(bytes)).xml : decode(bytes);
-    if (!xml) throw new Error('ohne Daten');
-    template(readXml(xml));
+    template(await invoice(file));
     say.textContent = 'Übernommen. Bitte Nummer prüfen und das Leistungsdatum eintragen.';
     field('from') instanceof HTMLElement && (field('from') as HTMLInputElement).focus();
   } catch {
@@ -171,16 +233,24 @@ form.addEventListener('input', (e) => {
     el.closest('.f')?.querySelector('em')?.remove();
   }
   if (!form.querySelector('[aria-invalid]')) $('#missing').textContent = '';
+  // Umsatzsteuer eines Abschlags vorschlagen, solange niemand sie selbst eingetragen hat
+  if (el.dataset.k === 'tax') el.dataset.own = 'true';
+  if (el.dataset.k === 'net') {
+    const tax = el.closest('li')!.querySelector<HTMLInputElement>('[data-k=tax]')!;
+    const net = num((el as HTMLInputElement).value);
+    if (!tax.dataset.own) tax.value = net === null ? '' : euro((net * 19n + 5000n) / 10_000n).replace(/\s€$/, '');
+  }
   live();
 });
 $('#add').addEventListener('click', () => { addRow().querySelector('textarea')!.focus(); live(); });
-list.addEventListener('click', (e) => {
+$('#add-paid').addEventListener('click', () => { addPaid().querySelector('input')!.focus(); live(); });
+for (const [of, more, add] of [[list, '#add', addRow], [paid, '#add-paid', addPaid]] as const) of.addEventListener('click', (e) => {
   const li = (e.target as Element).closest('.drop-row')?.closest('li');
   if (!li) return;
   li.remove();
-  if (!list.children.length) addRow();
+  if (!of.children.length) add();
   live();
-  $('#add').focus();
+  $(more).focus();
 });
 $('#keep').addEventListener('change', remember);
 
@@ -188,11 +258,16 @@ set('date', later(0));
 set('due', later(14));
 addRow();
 try {
-  const kept = JSON.parse(localStorage.getItem(KEEP) ?? 'null') as { seller: Record<string, string>; mode: string } | null;
+  const kept = JSON.parse(localStorage.getItem(KEEP) ?? 'null') as { seller: Record<string, string>; mode: string; ist?: boolean } | null;
   if (kept) {
     for (const [k, v] of Object.entries(kept.seller)) set(`seller.${k}`, v);
     set('mode', kept.mode);
+    (field('ist') as HTMLInputElement).checked = !!kept.ist;
     $<HTMLInputElement>('#keep').checked = true;
   }
 } catch { /* nichts gemerkt */ }
+// Link auf eine Art: #art=final
+const kind = location.hash.match(/^#art=(\w+)$/)?.[1];
+if (kind && Object.hasOwn(KINDS, kind)) set('kind', kind);
 live();
+void offline();

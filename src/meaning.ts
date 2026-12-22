@@ -108,7 +108,7 @@ const M: Record<string, [string, string, number?]> = {
   'BR-DE-10': ['In der Lieferanschrift fehlt der Ort.', 'Ort der Lieferanschrift eintragen (BT-77).'],
   'BR-DE-11': ['In der Lieferanschrift fehlt die Postleitzahl.', 'Postleitzahl der Lieferanschrift eintragen (BT-78).'],
   'BR-DE-14': ['In der Steueraufstellung fehlt der Steuersatz.', 'Steuersatz eintragen (BT-119), bei Befreiung 0.', 8],
-  'BR-DE-15': ['Die Käuferreferenz fehlt. Für Behörden ist sie die Leitweg-ID und unverzichtbar, zwischen Firmen ohne steuerliche Folge.', 'Käuferreferenz eintragen (BT-10). Gibt es keine, genügt zum Beispiel die Kundennummer.'],
+  'BR-DE-15': ['Die Käuferreferenz fehlt. Für Behörden ist sie die Leitweg-ID und unverzichtbar, zwischen Firmen ohne steuerliche Folge.', 'Käuferreferenz eintragen (BT-10). Zwischen Firmen genügt die Kundennummer oder ein Platzhalter wie „-“.'],
   'BR-DE-16': ['Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt.', 'Umsatzsteuer-ID (BT-31) oder Steuernummer (BT-32) eintragen.', 2],
   'BR-DE-17': ['Die Art des Belegs ist für eine XRechnung unüblich.', 'Einen der üblichen Codes verwenden (BT-3): 380, 381, 384, 389, 326, 875, 876 oder 877.'],
   'BR-DE-18': ['Das Skonto ist falsch geschrieben, ein Programm kann es nicht auswerten.', 'Skonto genau so schreiben, mit Zeilenumbruch am Ende: #SKONTO#TAGE=14#PROZENT=2.00# (BT-20).'],

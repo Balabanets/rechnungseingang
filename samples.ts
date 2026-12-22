@@ -1,12 +1,12 @@
 // Erzeugt die Beispielrechnungen. Firmen, Kontonummern und Steuernummern sind erfunden (Bankleitzahl 00000000 gibt es nicht).
 import { AFRelationship, PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 
-type Item = { name: string; qty: number; unit: string; price: number };
+type Item = { name: string; qty: number; unit: string; price: number; text?: string };
 export type Data = {
   number: string; date: string; due: string; delivery: string; profile: string; iban: string; vatId: string; seller: string; items: Item[]; rate: number; tax?: number; gross?: number;
   street: string; city: string; mail: string;
-  /** Käuferreferenz, nur in UBL */
-  ref?: string;
+  /** Nur in UBL: Käuferreferenz, Zahlungsbedingungen, Freitext, eingebettete Anlage */
+  ref?: string; terms?: string; note?: string; file?: { name: string; bytes: Uint8Array };
 };
 const cent = (n: number) => Math.round(n * 100 + 1e-7) / 100;
 const two = (n: number) => n.toFixed(2);
@@ -57,13 +57,14 @@ export function ubl(d: Data) {
   const party = (name: string, street: string, z: string, c: string, mail: string, vat = '') => `<cac:Party><cbc:EndpointID schemeID="EM">${mail}</cbc:EndpointID><cac:PostalAddress><cbc:StreetName>${street}</cbc:StreetName><cbc:CityName>${c}</cbc:CityName><cbc:PostalZone>${z}</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>${vat ? `<cac:PartyTaxScheme><cbc:CompanyID>${vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ''}<cac:PartyLegalEntity><cbc:RegistrationName>${x(name)}</cbc:RegistrationName></cac:PartyLegalEntity>${vat ? `<cac:Contact><cbc:Name>Buchhaltung</cbc:Name><cbc:Telephone>+49 1234 000000</cbc:Telephone><cbc:ElectronicMail>${mail}</cbc:ElectronicMail></cac:Contact>` : ''}</cac:Party>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
-<cbc:CustomizationID>${d.profile}</cbc:CustomizationID><cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID><cbc:ID>${d.number}</cbc:ID><cbc:IssueDate>${d.date}</cbc:IssueDate>${d.due ? `<cbc:DueDate>${d.due}</cbc:DueDate>` : ''}<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>${d.ref === '' ? '' : `<cbc:BuyerReference>${d.ref ?? 'Kolbe'}</cbc:BuyerReference>`}
+<cbc:CustomizationID>${d.profile}</cbc:CustomizationID><cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID><cbc:ID>${d.number}</cbc:ID><cbc:IssueDate>${d.date}</cbc:IssueDate>${d.due ? `<cbc:DueDate>${d.due}</cbc:DueDate>` : ''}<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>${d.note ? `<cbc:Note>${x(d.note)}</cbc:Note>` : ''}<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>${d.ref === '' ? '' : `<cbc:BuyerReference>${d.ref ?? 'Kolbe'}</cbc:BuyerReference>`}
+${d.file ? `<cac:AdditionalDocumentReference><cbc:ID>Anlage 1</cbc:ID><cbc:DocumentDescription>${x(d.file.name)}</cbc:DocumentDescription><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="${x(d.file.name)}">${Buffer.from(d.file.bytes).toString('base64')}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>` : ''}
 <cac:AccountingSupplierParty>${party(d.seller, d.street, zip, city, d.mail, d.vatId)}</cac:AccountingSupplierParty><cac:AccountingCustomerParty>${party(BUYER.name, BUYER.street, BUYER.zip, BUYER.city, BUYER.mail)}</cac:AccountingCustomerParty>
 ${d.delivery ? `<cac:Delivery><cbc:ActualDeliveryDate>${d.delivery}</cbc:ActualDeliveryDate></cac:Delivery>` : ''}
-<cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cbc:PaymentID>${d.number}</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${d.iban}</cbc:ID><cbc:Name>${x(d.seller)}</cbc:Name></cac:PayeeFinancialAccount></cac:PaymentMeans>
+<cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cbc:PaymentID>${d.number}</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${d.iban}</cbc:ID><cbc:Name>${x(d.seller)}</cbc:Name></cac:PayeeFinancialAccount></cac:PaymentMeans>${d.terms ? `<cac:PaymentTerms><cbc:Note>${d.terms}</cbc:Note></cac:PaymentTerms>` : ''}
 <cac:TaxTotal>${eur('TaxAmount', s.tax)}<cac:TaxSubtotal>${eur('TaxableAmount', s.net)}${eur('TaxAmount', s.tax)}${cat('TaxCategory')}</cac:TaxSubtotal></cac:TaxTotal>
 <cac:LegalMonetaryTotal>${eur('LineExtensionAmount', s.net)}${eur('TaxExclusiveAmount', s.net)}${eur('TaxInclusiveAmount', s.gross)}${eur('PayableAmount', s.gross)}</cac:LegalMonetaryTotal>
-${d.items.map((i, n) => `<cac:InvoiceLine><cbc:ID>${n + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="${i.unit}">${i.qty}</cbc:InvoicedQuantity>${eur('LineExtensionAmount', cent(i.qty * i.price))}<cac:Item><cbc:Name>${x(i.name)}</cbc:Name>${cat('ClassifiedTaxCategory')}</cac:Item><cac:Price>${eur('PriceAmount', i.price)}</cac:Price></cac:InvoiceLine>`).join('\n')}
+${d.items.map((i, n) => `<cac:InvoiceLine><cbc:ID>${n + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="${i.unit}">${i.qty}</cbc:InvoicedQuantity>${eur('LineExtensionAmount', cent(i.qty * i.price))}<cac:Item>${i.text ? `<cbc:Description>${x(i.text)}</cbc:Description>` : ''}<cbc:Name>${x(i.name)}</cbc:Name>${cat('ClassifiedTaxCategory')}</cac:Item><cac:Price>${eur('PriceAmount', i.price)}</cac:Price></cac:InvoiceLine>`).join('\n')}
 </ubl:Invoice>`;
 }
 
@@ -100,6 +101,16 @@ export async function pdf(shown: Data, xml: string | null) {
   return doc.save();
 }
 
+/** Anlage zur Beispielrechnung */
+async function sheet() {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([420, 298]);
+  const [font, bold] = [await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold)];
+  page.drawText('Stundenzettel', { x: 32, y: 250, size: 18, font: bold });
+  ['Elektro Lindner GmbH, Auftrag Hebebühne, 16.12.2026', 'Monteur 1: 7:30 bis 11:30 Uhr, 4 Stunden', 'Monteur 2: 9:00 bis 11:30 Uhr, 2,5 Stunden', 'Zusammen: 6,5 Stunden'].forEach((t, i) => page.drawText(t, { x: 32, y: 214 - i * 20, size: 11, font }));
+  return doc.save();
+}
+
 const EN = 'urn:cen.eu:en16931:2017';
 const base: Data = {
   number: 'TB-2026-0118', date: '2026-12-14', due: '2026-12-28', delivery: '2026-12-11', profile: EN, iban: iban('4711001234'), vatId: vatId('99887766'), seller: 'Teilehandel Brandt GmbH', street: 'Musterring 8', city: '12345 Musterstadt',
@@ -111,8 +122,12 @@ export async function samples(): Promise<Record<string, Uint8Array | string>> {
   const reifen: Data = { ...base, number: 'R-88213', date: '2026-12-15', due: '2026-12-29', delivery: '2026-12-15', seller: 'Reifen Nord e.K.', street: 'Beispielkai 3', city: '12345 Musterstadt', mail: 'buero@reifen-nord.example', iban: iban('8150009'), vatId: vatId('99776655'),
     profile: xr, items: [{ name: 'Winterreifen 205/55 R16', qty: 8, unit: 'H87', price: 71.5 }, { name: 'Altreifen entsorgen', qty: 8, unit: 'H87', price: 3 }], tax: 108.68, gross: 704.68 };
   const kasse: Data = { ...base, number: '2026/044', date: '2026-12-16', delivery: '2026-12-16', due: '2026-12-30', seller: 'Bürobedarf Sommer', street: 'Musterplatz 1', mail: 'post@buero-sommer.example', vatId: vatId('99665544'), iban: iban('2300456'), profile: 'urn:factur-x.eu:1p0:minimum', items: [{ name: 'Druckerpapier A4, Karton', qty: 3, unit: 'H87', price: 24.5 }] };
+  const strom: Data = { ...base, number: 'EL-2026-207', date: '2026-12-17', due: '2027-01-16', delivery: '2026-12-16', seller: 'Elektro Lindner GmbH', street: 'Musterallee 41', mail: 'rechnung@elektro-lindner.example', iban: iban('6612008'), vatId: vatId('99443322'), profile: xr,
+    items: [{ name: 'Hebebühne neu angeschlossen', qty: 6.5, unit: 'HUR', price: 68, text: 'Leitung und Absicherung erneuert, Prüfung nach DIN VDE 0100-600' }, { name: 'Material für Anschluss Hebebühne', qty: 1, unit: 'LS', price: 214.8, text: 'NYM-J 5 x 4 mm², 18 m; Leitungsschutzschalter C 32 A; Hauptschalter 40 A' }],
+    terms: '#SKONTO#TAGE=10#PROZENT=2.00#\n', note: 'Der Stundenzettel liegt der Rechnung als Anlage bei.', file: { name: 'Stundenzettel.pdf', bytes: await sheet() } };
   return {
     'in-ordnung.pdf': await pdf(base, cii(base)),
+    'mit-anlage.xml': ubl(strom),
     'andere-iban.pdf': await pdf({ ...base, number: 'TB-2026-0131' }, cii({ ...base, number: 'TB-2026-0131', iban: iban('99000777') })),
     'falsch-gerechnet.xml': ubl(reifen),
     'ohne-referenz.xml': ubl({ ...reifen, number: 'R-88240', ref: '', tax: undefined, gross: undefined }),

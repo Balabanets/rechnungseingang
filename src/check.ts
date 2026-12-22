@@ -48,12 +48,19 @@ export function profile(v: Invoice) {
   const hit = PROFILES.find(([re]) => re.test(v.profile));
   return hit ? { name: hit[1] === 'ZUGFeRD EN 16931' && v.syntax === 'UBL' ? 'EN 16931' : hit[1], full: hit[2] } : { name: v.profile || 'ohne Angabe', full: null };
 }
-const TYPES: Record<string, string> = { 380: 'Rechnung', 381: 'Gutschrift', 384: 'Rechnungskorrektur', 389: 'Gutschrift durch den Kunden', 326: 'Teilrechnung', 875: 'Abschlagsrechnung', 876: 'Teilschlussrechnung', 877: 'Schlussrechnung' };
+const TYPES: Record<string, string> = { 380: 'Rechnung', 381: 'Gutschrift', 384: 'Rechnungskorrektur', 389: 'Gutschrift durch den Kunden', 326: 'Abschlagsrechnung', 386: 'Anzahlungsrechnung', 875: 'Abschlagsrechnung', 876: 'Teilschlussrechnung', 877: 'Schlussrechnung' };
 export const typeName = (v: Invoice) => TYPES[v.type] ?? 'Rechnung';
+
+/** Bezeichnungen, aus denen niemand erkennt, was geliefert wurde (Abschnitt 14.5 Abs. 15 UStAE) */
+const THING = '(artikel|arbeit(en)?|leistung(en)?|dienstleistung(en)?|serviceleistung(en)?|waren?|material(ien)?|posten|positionen|kosten|lieferung(en)?)';
+const VAGUE = new RegExp(`^((divers|verschieden|sonstig|allgemein)(e|es|er|en)?( ${THING})?|${THING}|arbeitsleistung|arbeitszeit|produkte?|position|service|pauschale?|pauschalbetrag|beratung|beratungsleistung(en)?|reparatur(en|arbeiten)?|honorar|rechnung|betrag|(${THING} )?(laut|lt|gemäß|gem|siehe|s|wie|nach) (anlagen?|anhang|angebot|auftrag|bestellung|vereinbarung|absprache|vertrag|lieferschein|aufstellung|besprochen|vereinbart|leistungsverzeichnis)( (nr|vom|[^a-zäöüß]+))*)$`);
+const vague = (name: string) => VAGUE.test(name.toLowerCase().replace(/[.,:;!()„“"'-]+(?=\s|$)|^[-–•*]+/g, ' ').replace(/\s+/g, ' ').trim());
+/** Abschläge und Anzahlungen: der Zeitpunkt der Leistung steht oft noch nicht fest */
+const EARLY = ['326', '386', '875'];
 
 export function check(v: Invoice, today = new Date().toISOString().slice(0, 10)): Finding[] {
   const out: Finding[] = [];
-  const duty = (rule: string) => Number(rule.match(/^§ 14 Abs\. 4 Nr\. (\d)/)?.[1]) || meaning(rule)?.duty;
+  const duty = (rule: string) => (rule === '§ 14 Abs. 5 UStG' ? 8 : Number(rule.match(/^§ 14 Abs\. 4 Nr\. (\d)/)?.[1]) || meaning(rule)?.duty);
   const add = (level: Finding['level'], rule: string, text: string, ask?: string) => out.push({ level, rule, text, ask, duty: duty(rule) });
   const error = (rule: string, text: string, ask?: string) => add('error', rule, text, ask);
   const hint = (rule: string, text: string, ask?: string) => add('hint', rule, text, ask);
@@ -78,7 +85,7 @@ export function check(v: Invoice, today = new Date().toISOString().slice(0, 10))
   if (v.buyer.name && !full(v.buyer)) hint('§ 14 Abs. 4 Nr. 1 UStG', 'Ihre Anschrift ist unvollständig.', 'Bitte tragen Sie unsere vollständige Anschrift ein.');
   if (!v.seller.vatId && !v.seller.taxNo) error('§ 14 Abs. 4 Nr. 2 UStG', 'Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt.', 'In den Rechnungsdaten fehlt Ihre Steuernummer oder Umsatzsteuer-ID.');
   else if (v.seller.vatId && !vatIdOk(v.seller.vatId)) error('BR-CO-09', `Die Umsatzsteuer-ID ${v.seller.vatId} kann nicht stimmen, die Prüfziffer passt nicht.`, `Ihre Umsatzsteuer-ID ${v.seller.vatId} ist ungültig.`);
-  if (!v.delivery) hint('§ 14 Abs. 4 Nr. 6 UStG', 'Der Zeitpunkt der Lieferung oder Leistung fehlt in den Daten.', 'Bitte geben Sie das Liefer- oder Leistungsdatum an.');
+  if (!v.delivery && !EARLY.includes(v.type)) hint('§ 14 Abs. 4 Nr. 6 UStG', 'Der Zeitpunkt der Lieferung oder Leistung fehlt in den Daten.', 'Bitte geben Sie das Liefer- oder Leistungsdatum an.');
 
   // Daten
   for (const [name, d, rule] of [['Rechnungsdatum', v.date, 'BR-03'], ['Fälligkeit', v.due, 'BR-CO-25'], ['Lieferdatum', v.delivery, '§ 14 Abs. 4 Nr. 6 UStG']] as const) if (d && !safeDate(d)) norm(rule, `${name}: „${d}“ ist kein gültiges Datum.`, `Das ${name} „${d}“ ist kein gültiges Datum.`);
@@ -102,6 +109,9 @@ export function check(v: Invoice, today = new Date().toISOString().slice(0, 10))
   if (v.vat.length) same('BR-CO-14', s.tax, total(v.vat.map((t) => cents(t.amount))), 'Umsatzsteuer');
   if (v.sum.gross) same('BR-CO-15', s.gross, s.net + s.tax, 'Bruttosumme');
   if (v.sum.due) same('BR-CO-16', s.due, s.gross - s.prepaid + s.rounding, 'Zahlbetrag');
+  // Endrechnung: die Steuer in den Abschlägen muss genannt sein, sonst wird sie zweimal ausgewiesen
+  if (s.tax > 0 && s.prepaid > 0 && s.prepaid < s.gross && !v.files.length && !/abschl[aä]g|anzahlung|voraus|teil(zahlung|rechnung|betr[aä]g|entgelt)|akonto|a[- ]conto/i.test([...v.notes, v.terms, ...v.lines.map((l) => `${l.name} ${l.note}`)].join(' ')))
+    hint('§ 14 Abs. 5 UStG', `${cur(s.prepaid)} sind schon abgezogen. Waren das Abschläge mit eigener Rechnung, muss auch die Umsatzsteuer darin genannt sein. Hier steht dazu nichts.`, `Sie haben ${cur(s.prepaid)} abgezogen. Bitte nennen Sie zu jedem Abschlag Rechnungsnummer, Nettobetrag und Umsatzsteuer.`);
   if (!v.vat.length && p.full !== false) error('BR-CO-18', 'Es fehlt die Aufstellung der Umsatzsteuer nach Steuersätzen.', 'In den Rechnungsdaten fehlt die Aufstellung der Umsatzsteuer.');
   for (const t of v.vat) {
     const [base, rate] = [cents(t.base), Number(t.rate || 0)];
@@ -117,11 +127,14 @@ export function check(v: Invoice, today = new Date().toISOString().slice(0, 10))
   }
   v.lines.forEach((l, i) => {
     const n = l.id || String(i + 1);
+    if (l.name && !l.note && vague(l.name)) hint('§ 14 Abs. 4 Nr. 5 UStG', `Position ${n} heißt nur „${l.name}“. Man muss erkennen, was geliefert oder geleistet wurde, und ein Verweis auf andere Unterlagen genügt nicht.`, `Position ${n} heißt nur „${l.name}“. Bitte schreiben Sie in die Rechnungsdaten, was Sie geliefert oder geleistet haben.`);
     if (!l.name) norm('BR-25', `Position ${n} hat keine Bezeichnung.`, `Position ${n} hat keine Bezeichnung.`);
     if (!l.qty) norm('BR-22', `Position ${n} hat keine Menge.`, `Position ${n} hat keine Menge.`);
     const [q, price, per] = [Number(l.qty), Number(l.price), Number(l.base || 1) || 1];
     if (l.qty && l.price && Math.abs(cents(l.net) - Math.round(((q * price) / per) * 100)) > 2) hint('Position', `Position ${n}: ${l.qty.replace('.', ',')} mal ${money(Math.round(price * 100), v.currency)} ergibt nicht ${money(l.net, v.currency)}. Vielleicht ist ein Rabatt eingerechnet.`);
   });
+
+  for (const f of v.files) if (f.link && !f.data) hint('Anlage', `Die Anlage „${f.name}“ ist nur ein Verweis ins Internet: ${f.link}. Speichern Sie die Datei mit der Rechnung, und nur, wenn Sie dem Absender trauen. Pflichtangaben dürfen nicht allein dort stehen.`, `Die Anlage „${f.name}“ ist nur ein Verweis ins Internet. Bitte betten Sie die Datei in die Rechnung ein.`);
 
   // Zahlung
   const transfer = ['30', '58', '42'].includes(v.pay.code);
@@ -178,13 +191,15 @@ export function compare(v: Invoice, pdf: string): Pair[] {
   /** Beträge, die im PDF kurz hinter einem der Wörter stehen */
   const near = (words: RegExp) => [...flat.matchAll(words)].map((w) => amounts.find((a) => a.at >= w.index && a.at - w.index < 60)).filter((x) => !!x);
   const out: Pair[] = [];
+  /** Beträge aus den Daten. Steht hinter „Brutto“ einer davon, stehen die Beschriftungen wohl nur in einer Zeile über den Beträgen. */
+  const known = new Set([...Object.values(v.sum), ...v.vat.flatMap((t) => [t.base, t.amount]), ...v.lines.map((l) => l.net)].map(cents));
   /** `strict`: Der Betrag muss hinter dem Wort stehen. Bei Netto und Steuer genügt, dass er vorkommt, dort steht oft erst die Grundlage.
    *  `parts`: Bei mehreren Steuersätzen nennt das PDF oft nur die einzelnen Beträge. */
   const amount = (label: string, value: string, words: RegExp, strict = false, parts: number[] = []) => {
     if (!value) return;
     const n = cents(value);
     const hits = near(words);
-    const found = strict && hits.length ? hits.some((a) => a.n === n) : amounts.some((a) => a.n === n) || (parts.length > 1 && parts.every((p) => amounts.some((a) => a.n === p)));
+    const found = strict && hits.some((a) => !known.has(a.n)) ? hits.some((a) => a.n === n) : amounts.some((a) => a.n === n) || (parts.length > 1 && parts.every((p) => amounts.some((a) => a.n === p)));
     const other = hits.at(-1);
     // Steuerfreie Rechnungen drucken oft keine Zeile mit 0,00
     if (!n && !found) return void (other && out.push({ label, data: money(n, v.currency), pdf: '', state: 'missing' }));

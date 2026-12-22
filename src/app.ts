@@ -1,25 +1,27 @@
-import { cents, check, compare, day, ibanOk, mismatches, money, profile, relax, spaced, typeName, withOfficial, type Finding, type Pair } from './check.ts';
-import { official, RAN } from './client.ts';
+import { cents, check, compare, day, ibanOk, mismatches, money, relax, withOfficial, type Finding } from './check.ts';
+import { official } from './client.ts';
+import { has, RAN, state, tax, VERDICT, type Entry } from './entry.ts';
+import { fonts, safeName, save } from './files.ts';
 import { giro } from './giro.ts';
-import { DUTIES, meaning } from './meaning.ts';
-import { openPdf, type Pdf } from './pdf.ts';
+import { MIME } from './make.ts';
+import { meaning } from './meaning.ts';
+import { offline } from './offline.ts';
+import { openPdf } from './pdf.ts';
 import { decode, NotAnInvoice, readXml, type Invoice } from './read.ts';
+import { rows, type Row } from './show.ts';
 
-type Entry = { file: string; invoice: Invoice | null; pdf: Pdf | null; pairs: Pair[]; findings: Finding[]; ran: string[]; quiet: number };
+/** Stamm der Website: die Prüfung läuft auch auf Unterseiten */
+const HERE = new URL('.', import.meta.url).href;
 const entries: Entry[] = [];
 let shown = -1;
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const has = (e: Entry, level: Finding['level']) => e.findings.some((f) => f.level === level);
-const state = (e: Entry) => (has(e, 'error') ? 'bad' : has(e, 'format') ? 'none' : e.findings.length ? 'look' : 'good');
-const VERDICT = { bad: 'Erst klären, dann bezahlen', none: 'Keine E-Rechnung', look: 'Kurz ansehen, dann buchen', good: 'In Ordnung' };
-const qty = (s: string) => (Number.isFinite(Number(s)) ? Number(s).toLocaleString('de-DE') : s);
-const UNITS: Record<string, string> = { H87: 'Stk.', C62: 'Stk.', EA: 'Stk.', SET: 'Satz', LTR: 'l', KGM: 'kg', HUR: 'Std.', MTR: 'm', MTK: 'm²', DAY: 'Tage', LS: 'pausch.' };
-
 /** Eine Datei wird immer zu einem Eintrag, auch wenn sie keine Rechnung ist: dann steht dort, warum */
 async function read(file: string, bytes: Uint8Array): Promise<Entry> {
-  const e: Entry = { file, invoice: null, pdf: null, pairs: [], findings: [], ran: [], quiet: 0 };
+  // Zuerst die Prüfsumme: pdf.js gibt die Bytes an einen anderen Prozess weiter, danach sind sie hier weg
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource))].map((n) => n.toString(16).padStart(2, '0')).join('');
+  const e: Entry = { file, size: bytes.length, hash, at: new Date(), invoice: null, pdf: null, pairs: [], findings: [], ran: [], quiet: 0 };
   const fail = (text: string, ask?: string) => e.findings.push({ level: 'format', rule: 'Datei', text, ask });
   try {
     let xml: string | null = null;
@@ -27,7 +29,7 @@ async function read(file: string, bytes: Uint8Array): Promise<Entry> {
       e.pdf = await openPdf(bytes);
       xml = e.pdf.xml;
       if (!xml) {
-        fail('Das ist ein gewöhnliches PDF ohne Rechnungsdaten. Bis Ende 2026 darf jeder Lieferant noch so abrechnen, 2027 nur noch, wer im Vorjahr höchstens 800.000 € umgesetzt hat. Danach bleiben Ausnahmen, zum Beispiel Kleinunternehmer und Beträge bis 250 €.', 'Ihre PDF-Datei enthält keine Rechnungsdaten. Bitte senden Sie die Rechnung als ZUGFeRD oder XRechnung, sobald Sie dazu verpflichtet sind.');
+        fail('Das ist ein gewöhnliches PDF ohne Rechnungsdaten. Bis Ende 2026 darf jeder Lieferant noch so abrechnen, 2027 nur noch, wer im Vorjahr höchstens 800.000 € umgesetzt hat. Für Leistungen vor 2027 genügt ein PDF noch bis 30. Juni 2027. Danach bleiben Ausnahmen, zum Beispiel Kleinunternehmer und Beträge bis 250 €.', 'Ihre PDF-Datei enthält keine Rechnungsdaten. Bitte senden Sie die Rechnung als ZUGFeRD oder XRechnung, sobald Sie dazu verpflichtet sind.');
         return e;
       }
     } else xml = decode(bytes);
@@ -71,35 +73,33 @@ function letter(e: Entry) {
 }
 
 /** Eine Zeile im Computerausdruck. Weicht das PDF ab, ist sie rot angestrichen. */
-const row = (label: string, value: string, e?: Entry) => {
-  const p = e?.pairs.find((x) => x.label === label);
-  return value ? `<div class="row${p?.state === 'differs' ? ' wrong' : ''}"><dt>${esc(label)}</dt><dd>${esc(value)}${p?.state === 'differs' ? `<em>im PDF: ${esc(p.pdf)}</em>` : ''}</dd></div>` : '';
+const row = ([label, value]: Row, e: Entry) => {
+  const p = e.pairs.find((x) => x.label === label);
+  return `<div class="row${p?.state === 'differs' ? ' wrong' : ''}"><dt>${esc(label)}</dt><dd>${esc(value)}${p?.state === 'differs' ? `<em>im PDF: ${esc(p.pdf)}</em>` : ''}</dd></div>`;
 };
 function printout(e: Entry) {
-  const v = e.invoice!;
-  const who = (p: Invoice['seller']) => [p.name, p.street, `${p.zip} ${p.city}`.trim()].filter(Boolean).join(', ');
-  const m = (s: string) => (s ? money(s, v.currency) : '');
-  return `<dl>
-${row('Art', `${typeName(v)}, ${profile(v).name}`)}${row('Rechnungsnummer', v.number, e)}${row('Rechnungsdatum', day(v.date), e)}${row('Geliefert', day(v.delivery))}${row('Fällig', day(v.due) || v.terms)}
-${row('Von', who(v.seller))}${row('Umsatzsteuer-ID', v.seller.vatId, e)}${row('Steuernummer', v.seller.taxNo)}${row('An', who(v.buyer))}${row('Bestellung', v.order)}</dl>
-${v.lines.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Positionen"><table><thead><tr><th scope="col">Menge</th><th scope="col">Bezeichnung</th><th scope="col">Einzeln</th><th scope="col">Summe</th></tr></thead><tbody>
-${v.lines.map((l) => `<tr><td>${esc(qty(l.qty))} ${esc(UNITS[l.unit] ?? l.unit)}</td><td>${esc(l.name)}</td><td>${esc(l.price ? (Math.round(Number(l.price) * 1e4) % 100 ? `${qty(l.price)} ${v.currency}` : money(l.price, v.currency)) : '')}</td><td>${esc(m(l.net))}</td></tr>`).join('')}</tbody></table></div>` : ''}
-<dl>${v.extras.map((x) => row(x.charge ? 'Zuschlag' : 'Nachlass', `${m(x.amount)}${x.reason ? ` (${x.reason})` : ''}`)).join('')}${row('Netto', m(v.sum.net), e)}
-${v.vat.length > 1 ? v.vat.map((t) => row(`davon ${t.rate || 0} %`, `${m(t.amount)} auf ${m(t.base)}`)).join('') : ''}${row('Umsatzsteuer', `${m(v.sum.tax)}${v.vat.length === 1 && v.vat[0].rate ? ` (${qty(v.vat[0].rate)} %)` : ''}`, e)}${row('Brutto', m(v.sum.gross), e)}${cents(v.sum.prepaid) ? row('Schon bezahlt', m(v.sum.prepaid)) : ''}${cents(v.sum.due) !== cents(v.sum.gross) ? row('Zahlbetrag', m(v.sum.due), e) : ''}
-${row('IBAN', spaced(v.pay.iban), e)}${row('Verwendungszweck', v.pay.ref)}${v.notes.map((n) => row('Hinweis', n)).join('')}</dl>`;
+  const { head, lines, sums } = rows(e.invoice!);
+  const files = attached(e);
+  return `<dl>${head.map((r) => row(r, e)).join('')}</dl>
+${lines.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Positionen"><table><thead><tr><th scope="col">Menge</th><th scope="col">Bezeichnung</th><th scope="col">Einzeln</th><th scope="col">Summe</th></tr></thead><tbody>
+${lines.map((l) => `<tr><td>${esc(l.qty)}</td><td>${esc(l.name)}${l.note ? `<span class="note">${esc(l.note)}</span>` : ''}</td><td>${esc(l.price)}</td><td>${esc(l.net)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+<dl>${sums.map((r) => row(r, e)).join('')}</dl>
+${files.length ? `<dl><div class="row"><dt>Anlagen</dt><dd>${files.map((f, i) => (f.open ? `<button type="button" class="link" data-file="${i}">${esc(f.name)}</button> ` : `${esc(f.name)} (diese Dateiart ist nicht zugelassen und wird hier nicht gespeichert)`)).join('<br>')}</dd></div></dl>` : ''}`;
+}
+/** Anlagen aus den Daten und aus dem PDF. Nur zum Speichern, und nur Dateiarten, die die Norm erlaubt. */
+type File2 = { name: string; mime: string; open: (() => Promise<Uint8Array>) | null };
+function attached(e: Entry): File2[] {
+  const ending = (name: string, mime: string) => { const allowed = Object.entries(MIME).filter(([, m]) => m === mime).map(([x]) => x); return allowed.includes(name.split('.').at(-1)!.toLowerCase()) ? name : `${name}.${allowed[0]}`; };
+  const inside = (e.invoice?.files ?? []).filter((f) => f.data).map((f): File2 => {
+    const mime = f.mime.toLowerCase();
+    return Object.values(MIME).includes(mime) ? { name: ending(safeName(f.name, 'anlage'), mime), mime, open: async () => Uint8Array.from(atob(f.data.replace(/\s/g, '')), (c) => c.charCodeAt(0)) } : { name: f.name, mime, open: null };
+  });
+  const beside = (e.pdf?.files ?? []).filter((f) => !inside.some((x) => x.name === safeName(f.name, 'anlage'))).map((f): File2 => { const mime = MIME[f.name.split('.').at(-1)!.toLowerCase()] ?? ''; return { name: safeName(f.name, 'anlage'), mime, open: mime ? f.read : null }; });
+  return [...inside, ...beside];
 }
 
-/** Was das Ergebnis für die Vorsteuer bedeutet, nach den BMF-Schreiben vom 15.10.2025 und 15.10.2026 */
-function tax(e: Entry) {
-  if (!e.invoice) return '';
-  const duties = [...new Set(e.findings.flatMap((f) => (f.duty && f.level === 'error' ? [f.duty] : [])))].sort();
-  if (duties.length) return `Betroffen ${duties.length > 1 ? 'sind Pflichtangaben' : 'ist eine Pflichtangabe'} nach § 14 Abs. 4 UStG: ${duties.map((d) => DUTIES[d]).join('; ')}. Ohne Berichtigung ist der Vorsteuerabzug gefährdet.`;
-  if (has(e, 'format')) return 'Umsatzsteuerlich zählt die Datei als „sonstige Rechnung“. Ist der Lieferant schon zur E-Rechnung verpflichtet, fordern Sie eine richtige an, sonst ist der Vorsteuerabzug gefährdet.';
-  if (has(e, 'error') || !e.findings.length) return '';
-  return e.findings.some((f) => f.duty) ? 'Eine Pflichtangabe ist unklar. Bitte ansehen, ob sie im Text der Rechnung steht.' : 'Keine Pflichtangabe ist betroffen. Die Datei bleibt eine E-Rechnung, und an diesen Punkten hängt der Vorsteuerabzug nicht.';
-}
 /** Für Regeln der Norm gibt es eine eigene Seite im Fehlerlexikon */
-const rule = (f: Finding) => (meaning(f.rule) ? `<a href="fehler/${f.rule.toLowerCase()}/">${esc(f.rule)}</a>` : esc(f.rule));
+const rule = (f: Finding) => (meaning(f.rule) ? `<a href="${HERE}fehler/${f.rule.toLowerCase()}/">${esc(f.rule)}</a>` : esc(f.rule));
 
 async function show(i: number) {
   shown = i;
@@ -117,11 +117,12 @@ async function show(i: number) {
   ${e.findings.length ? `<ul>${e.findings.map((f) => `<li class="${f.level}"><p>${esc(f.text)}</p><small>${rule(f)}</small></li>`).join('')}</ul>` : `<p class="fine">Alle Pflichtangaben sind da, die Summen stimmen${e.pdf ? ', PDF und Daten sagen dasselbe' : ''}.</p>`}
   ${note ? `<p class="tax">${esc(note)}</p>` : ''}
   ${e.ran.length ? `<p class="small">Geprüft nach: ${e.ran.map((r) => RAN[r]).join(', ')}.${e.quiet ? ` Dazu ${e.quiet === 1 ? 'ein Hinweis' : `${e.quiet} Hinweise`} ohne Folgen, die nur den Programmierer des Lieferanten angehen.` : ''}</p>` : ''}
+  <p class="keep"><button type="button" class="btn quiet" id="report">Prüfbericht speichern</button> <span>PDF mit Ergebnis und Prüfsumme, zum Ablegen neben der Rechnung</span></p>
   ${text ? `<div class="reply"><h3>Nachricht an den Lieferanten</h3><pre tabindex="0">${esc(text)}</pre><button type="button" class="btn" id="copy">Nachricht kopieren</button> ${v?.seller.mail ? `<a href="mailto:${encodeURIComponent(v.seller.mail)}?subject=${encodeURIComponent(`Rückfrage zu Rechnung ${v.number}`)}&body=${encodeURIComponent(text)}">Im E-Mail-Programm öffnen</a>` : ''}</div>` : ''}
 </section>
 ${v || e.pdf ? `<div class="papers${e.pdf && v ? '' : ' single'}">
   ${e.pdf ? '<section aria-labelledby="sheet"><h2 id="sheet">Das sehen Sie im PDF</h2><div class="sheet"></div></section>' : ''}
-  ${v ? `<section aria-labelledby="listing"><h2 id="listing">Das übernimmt Ihr Buchhaltungsprogramm</h2><div class="listing">${printout(e)}</div></section>` : ''}
+  ${v ? `<section aria-labelledby="listing"><h2 id="listing">Das übernimmt Ihr Buchhaltungsprogramm</h2><div class="listing">${printout(e)}</div>${e.pdf ? '' : '<p class="below"><button type="button" class="btn quiet" id="readable">Als lesbares PDF speichern</button></p>'}</section>` : ''}
 </div>` : ''}
 ${qr ? `<section class="pay"><div class="qr"></div><div><h2>Mit der Banking-App bezahlen</h2><p>Code in der App unter „Fotoüberweisung“ oder „QR-Code“ scannen. Empfänger, IBAN, Betrag und Verwendungszweck sind dann ausgefüllt. Vergleichen Sie die IBAN, bevor Sie freigeben.</p></div></section>` : ''}`;
   if (qr) {
@@ -130,6 +131,10 @@ ${qr ? `<section class="pay"><div class="qr"></div><div><h2>Mit der Banking-App 
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', 'QR-Code für die Überweisung');
   }
+  const files = attached(e);
+  document.querySelectorAll<HTMLElement>('[data-file]').forEach((b) => b.addEventListener('click', async () => { const f = files[Number(b.dataset.file)]; save(await f.open!(), f.mime, f.name); }));
+  $('#report').addEventListener('click', (ev) => write(ev, async (m, f) => save(await m.report([e], f), 'application/pdf', `Prüfbericht ${safeName(v?.number || e.file, 'Rechnung')}.pdf`)));
+  document.querySelector('#readable')?.addEventListener('click', (ev) => write(ev, async (m, f) => save(await m.readable(e, f), 'application/pdf', `${safeName(e.file.replace(/\.xml$/i, ''), 'Rechnung')} lesbar.pdf`)));
   document.querySelector('#copy')?.addEventListener('click', async (ev) => {
     await navigator.clipboard.writeText(text);
     (ev.target as HTMLElement).textContent = 'Kopiert';
@@ -137,6 +142,22 @@ ${qr ? `<section class="pay"><div class="qr"></div><div><h2>Mit der Banking-App 
   book();
   const sheet = document.querySelector<HTMLElement>('.sheet');
   if (sheet && e.pdf) await e.pdf.draw(sheet);
+}
+
+/** Lädt die PDF-Erzeugung erst, wenn sie gebraucht wird */
+async function write(ev: Event, make: (m: typeof import('./report.ts'), f: Awaited<ReturnType<typeof fonts>>) => Promise<void>) {
+  const b = ev.target as HTMLButtonElement;
+  const name = b.textContent;
+  b.disabled = true;
+  try {
+    const [m, f] = await Promise.all([import('./report.ts'), fonts()]);
+    await make(m, f);
+  } catch (x) {
+    console.warn(x);
+    b.insertAdjacentHTML('afterend', '<em role="alert">Das hat nicht geklappt. Bitte noch einmal versuchen.</em>');
+  }
+  b.disabled = false;
+  b.textContent = name;
 }
 
 /** Tabellenzeile für Excel: deutsches Format, und nichts, was Excel als Formel ausführen würde */
@@ -153,7 +174,7 @@ function book() {
   const box = $('#book');
   box.hidden = !entries.length;
   const sum = entries.reduce((a, e) => a + (e.invoice?.currency === 'EUR' && ['good', 'look'].includes(state(e)) ? cents(e.invoice.sum.due) || 0 : 0), 0);
-  box.innerHTML = `<div class="head"><h2>Eingangsliste</h2><p>Freigegeben: ${esc(money(sum))}</p><button type="button" class="btn" id="csv">Als Tabelle speichern</button></div>
+  box.innerHTML = `<div class="head"><h2>Eingangsliste</h2><p>Davon zahlbar: ${esc(money(sum))}</p><button type="button" class="btn" id="csv">Als Tabelle speichern</button>${entries.length > 1 ? '<button type="button" class="btn quiet" id="reports">Prüfbericht für alle</button>' : ''}</div>
 <div class="scroll" tabindex="0" role="region" aria-label="Eingangsliste"><table><thead><tr><th scope="col">Ergebnis</th><th scope="col">Lieferant</th><th scope="col">Nummer</th><th scope="col">Datum</th><th scope="col">Fällig</th><th scope="col">Betrag</th></tr></thead><tbody>
 ${entries.map((e, i) => `<tr${i === shown ? ' aria-current="true"' : ''}><td><button type="button" data-show="${i}" class="${state(e)}">${VERDICT[state(e)]}</button></td><td>${esc(e.invoice?.seller.name || e.file)}</td><td>${esc(e.invoice?.number ?? '')}</td><td>${esc(day(e.invoice?.date ?? ''))}</td><td>${esc(day(e.invoice?.due ?? ''))}</td><td>${esc(e.invoice ? money(e.invoice.sum.due || e.invoice.sum.gross, e.invoice.currency) : '')}</td></tr>`).join('')}</tbody></table></div>
 <p class="small">Die Liste gibt es nur, solange diese Seite offen ist.</p>`;
@@ -177,17 +198,15 @@ for (const type of ['dragover', 'dragleave', 'drop']) document.addEventListener(
   $('#drop').classList.toggle('over', type === 'dragover');
   if (type === 'drop') void local((e as DragEvent).dataTransfer!.files);
 });
-const sample = (name: string) => open([{ name, bytes: async () => (await fetch(`beispiele/${name}`)).arrayBuffer() }]);
+const sample = (name: string) => open([{ name, bytes: async () => (await fetch(`${HERE}beispiele/${name}`)).arrayBuffer() }]);
 // Link auf ein Beispiel: #beispiel=andere-iban.pdf
 const wanted = location.hash.match(/^#beispiel=([\w-]+\.(?:pdf|xml))$/)?.[1];
 if (wanted) void sample(wanted);
 document.addEventListener('click', (e) => {
-  const el = (e.target as Element).closest<HTMLElement>('[data-sample], [data-show], #csv');
+  const el = (e.target as Element).closest<HTMLElement>('[data-sample], [data-show], #csv, #reports');
   if (el?.dataset.sample) void sample(el.dataset.sample);
   if (el?.dataset.show) void show(Number(el.dataset.show)).then(() => $('#view').scrollIntoView());
-  if (el?.id === 'csv') {
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv()], { type: 'text/csv' })), download: 'eingangsliste.csv' });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }
+  if (el?.id === 'csv') save(csv(), 'text/csv', 'eingangsliste.csv');
+  if (el?.id === 'reports') void write(e, async (m, f) => save(await m.report(entries, f), 'application/pdf', `Prüfbericht ${new Date().toLocaleDateString('de-DE')}.pdf`));
 });
+void offline();

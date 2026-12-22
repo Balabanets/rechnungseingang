@@ -10,22 +10,29 @@ E-Rechnungen prüfen und schreiben, vollständig im Browser. Es gibt keinen Serv
 - prüft nach dem amtlichen Schema, den Regeln der EN 16931 und der XRechnung 3.0. Die Regeldateien liegen unverändert in `rules/`
 - sortiert die Verstöße nach ihrer Folge: keine E-Rechnung, Pflichtangabe nach § 14 Abs. 4 UStG betroffen, nur technisch. Grundlage sind die Schreiben des Bundesfinanzministeriums vom 15.10.2025 und 15.10.2026, dazu § 33 und § 34a UStDV
 - vergleicht PDF und Daten: Nummer, Datum, Beträge, IBAN, Umsatzsteuer-ID. Zwei verschiedene Bankverbindungen gelten als Fälschungsverdacht
+- meldet nichtssagende Bezeichnungen, Anlagen, die nur verlinkt sind, und Schlussrechnungen ohne Umsatzsteuer in den Abschlägen
 - erkennt doppelte Rechnungen, schreibt die Rückfrage an den Lieferanten, erzeugt den Zahlcode für die Banking-App, speichert die Liste für Excel
+- speichert einen Prüfbericht als PDF (Ergebnis, Regelwerke, SHA-256 der Datei), eine lesbare Fassung reiner XML-Rechnungen und die eingebetteten Anlagen. Skonto nach dem Muster `#SKONTO#` wird in Klartext mit Betrag und Datum übersetzt
 
 **Schreiben** (`/schreiben/`)
 
 - ZUGFeRD-PDF (Profil EN 16931) für Firmen, XRechnung für Behörden
-- 19, 7 und 0 %, Kleinunternehmer, § 13b, Rabatt, Anzahlung, Zeitraum, Berichtigung
+- 19, 7 und 0 %, Kleinunternehmer, § 13b, Ist-Versteuerung, Rabatt, Anzahlung, Zeitraum, Berichtigung
+- Abschlagsrechnung und Schlussrechnung. Abschläge lassen sich aus den eigenen Dateien übernehmen; ihre Umsatzsteuer steht so in den Daten, wie es das BMF-Schreiben vom 15.10.2026 bis Mitte 2030 zulässt. Bauleistungen an Behörden mit den Codes 875 und 877
+- Anlagen wie Leistungsverzeichnis oder Stundenzettel, eingebettet und mit dem nötigen Hinweis
 - jede Rechnung läuft vor dem Speichern durch dieselbe Prüfung wie fremde. Eine gespeicherte Rechnung dient als Vorlage für die nächste
 
-**Nachschlagen** (`/fehler/`, `/ab-2027/`)
+**Nachschlagen** (`/fehler/`, `/ab-2027/`, `/handwerk/`, `/xrechnung-oeffnen/`, `/leitweg-id/`)
 
 - je Regel eine Seite: was sie bedeutet, ob man trotzdem buchen darf, wie man sie behebt, wo das Feld in UBL und CII steht
-- Fristen, Pflichtangaben und ihre Felder
+- Fristen, Pflichtangaben und ihre Felder, Fragen aus der Praxis, Besonderheiten im Handwerk
+- Prüfziffer und Aufbau einer Leitweg-ID
+
+**Ohne Internet**: Auf Wunsch legt der Browser alle Programmdateien bei sich ab (`src/sw.js`). Ohne diesen Klick speichert die Website nichts.
 
 ## Was es nicht kann
 
-Es archiviert nichts, ersetzt keine Steuerberatung und stellt keinen amtlichen Prüfbericht aus. Rechnungen ins Ausland, Differenzbesteuerung und Schlussrechnungen über Bauleistungen lassen sich hier nicht schreiben. Das PDF ist nach PDF/A-3 aufgebaut, aber noch nicht mit einem Prüfprogramm wie veraPDF bestätigt.
+Es archiviert nichts, ersetzt keine Steuerberatung und stellt keinen amtlichen Prüfbericht aus. Rechnungen ins Ausland, Differenzbesteuerung und Sicherheitseinbehalte lassen sich hier nicht schreiben. Das PDF ist nach PDF/A-3 aufgebaut, aber noch nicht mit einem Prüfprogramm wie veraPDF bestätigt.
 
 ## Aufbau
 
@@ -41,6 +48,7 @@ npm install
 npm run build    # Ergebnis liegt in dist/, jeder Webserver kann es ausliefern
 npm test         # Chrome muss installiert sein
 docker compose up -d --build    # http://127.0.0.1:3060
+node site/preview.mjs           # nur bei neuem Text: Vorschaubild für geteilte Links
 ```
 
 Neue Fassung der Regeln: siehe `rules/README.md`. Die Beispielrechnungen erzeugt `samples.ts`, Firmen, Konten und Steuernummern darin sind erfunden.

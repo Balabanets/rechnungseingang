@@ -59,9 +59,15 @@ try {
     [cii({ ...good, date: '2027-02-30', due: '2027-03-30' }), ['!BR-03']], [cii({ ...good, date: '2027-02-01', due: '2027-03-01' }), ['?Datum']], [cii({ ...good, rate: 16 }), ['?Steuersatz']], [cii({ ...good, iban: '' }), ['?BR-61']],
     [cii({ ...good, profile: 'urn:factur-x.eu:1p0:minimum' }), ['#§ 14 Abs. 1 UStG']],
     [cii(good).replace('<ram:LineTotalAmount>70.47', '<ram:LineTotalAmount>71.47'), ['!BR-CO-10', '!BR-CO-13']], [cii(good).replaceAll('70.47', '70,47'), ['!Format']],
+    [cii({ ...good, items: [{ name: 'Diverses', qty: 1, unit: 'LS', price: 900 }] }), ['?§ 14 Abs. 4 Nr. 5 UStG']], [ubl({ ...good, items: [{ name: 'Leistungen laut Angebot vom 3.12.2026', qty: 1, unit: 'LS', price: 900 }] }), ['?§ 14 Abs. 4 Nr. 5 UStG']],
+    [cii(good).replace('<ram:DuePayableAmount>83.86', '<ram:TotalPrepaidAmount>50.00</ram:TotalPrepaidAmount><ram:DuePayableAmount>33.86'), ['?§ 14 Abs. 5 UStG']],
+    [ubl({ ...good, file: { name: 'x.pdf', bytes: new Uint8Array(3) } }).replace(/<cbc:EmbeddedDocumentBinaryObject.*?<\/cbc:EmbeddedDocumentBinaryObject>/, '<cac:ExternalReference><cbc:URI>https://example.org/x.pdf</cbc:URI></cac:ExternalReference>'), ['?Anlage']],
     [cii(good).replaceAll('<ram:CategoryCode>S', '<ram:CategoryCode>AE').replaceAll('Percent>19<', 'Percent>0<').replaceAll('13.39', '0.00').replaceAll('83.86', '70.47'), ['?BR-AE-10', '?§ 13b UStG']],
   ];
   for (const [xml, want] of cases) { const got = await rules(xml); assert.ok(want.every((w) => got.includes(w)), `${want} erwartet, bekommen: ${got}`); if (want.every((w) => w[0] === '?')) assert.ok(!got.some((g) => g[0] === '!'), `kein Fehler erwartet: ${got}`); }
+  // Das alles ist in Ordnung
+  for (const xml of [ubl({ ...good, items: [{ name: 'Diverses', text: '12 Schrauben M8, 4 Dübel', qty: 1, unit: 'LS', price: 900 }] }), cii({ ...good, items: ['Reparatur Hebebühne', 'Material für Anschluss Hebebühne', 'Leistungen laut Angebot 2026-17: Hoftor montiert', 'Lieferung Kies 0/16'].map((name) => ({ name, qty: 1, unit: 'LS', price: 90 })) }),
+    cii({ ...good, delivery: '' }).replace('<ram:TypeCode>380', '<ram:TypeCode>326'), cii(good).replace('</ram:IssueDateTime>', '</ram:IssueDateTime><ram:IncludedNote><ram:Content>Abschlag 2026-7 vom 1.12.2026: netto 42,02 €, Umsatzsteuer 7,98 €</ram:Content></ram:IncludedNote>').replace('<ram:DuePayableAmount>83.86', '<ram:TotalPrepaidAmount>50.00</ram:TotalPrepaidAmount><ram:DuePayableAmount>33.86')]) assert.deepEqual(await rules(xml), []);
   const relaxed = async (xml) => t.evaluate((x) => { const v = lib.readXml(x); return lib.relax(lib.check(v, '2027-01-10'), v).map((f) => `${f.level} ${f.rule} ${f.duty ?? '-'}`); }, xml);
   assert.deepEqual(await relaxed(cii({ ...good, number: '' })), ['hint BR-02 -'], 'bis 250 € ohne Nummer erlaubt');
   assert.deepEqual(await relaxed(cii({ ...good, number: '', items: [{ name: 'Teil', qty: 1, unit: 'H87', price: 900 }] })), ['error BR-02 4']);
@@ -104,6 +110,19 @@ try {
   assert.match(await p.locator('.verdict').textContent(), /Käuferreferenz fehlt\..*Keine Pflichtangabe ist betroffen.*XRechnung 3\.0/s);
   assert.equal(await p.locator('.verdict li').count(), 1);
   await p.screenshot({ path: 'shots/harmlos.png', fullPage: true });
+  const load = async (page, name) => { const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) }; };
+  fs.mkdirSync('shots/berichte', { recursive: true });
+  const one = await load(p, 'Prüfbericht speichern');
+  assert.equal(one.name, 'Prüfbericht R-88240.pdf');
+  await p.getByRole('button', { name: 'eine mit Anlage und Skonto' }).click();
+  await p.getByRole('heading', { name: 'In Ordnung' }).waitFor();
+  assert.match(await p.locator('.listing').textContent(), /2 % Skonto bei Zahlung bis 27\.12\.2026: 765,96\u00a0€ statt 781,59\u00a0€.*Prüfung nach DIN VDE/s);
+  const note = await load(p, 'Stundenzettel.pdf');
+  assert.ok(note.name === 'Stundenzettel.pdf' && note.bytes.subarray(0, 5).toString() === '%PDF-');
+  const plainView = await load(p, 'Als lesbares PDF speichern');
+  assert.equal(plainView.name, 'mit-anlage lesbar.pdf');
+  fs.writeFileSync('shots/berichte/lesbar.pdf', plainView.bytes);
+  await p.screenshot({ path: 'shots/anlage.png', fullPage: true });
   await p.getByRole('button', { name: 'eine, die nicht' }).click();
   await p.getByRole('heading', { name: 'Keine E-Rechnung' }).waitFor();
   assert.match(await p.locator('.verdict').textContent(), /zählt nicht als E-Rechnung/);
@@ -115,7 +134,10 @@ try {
     { name: 'latin1.xml', mimeType: 'text/xml', buffer: Buffer.from(ubl({ ...good, number: '=1+1', seller: 'Käse Größe' }).replace('UTF-8', 'ISO-8859-1'), 'latin1') },
   ]);
   await p.getByText('liegt schon vor').waitFor();
-  assert.equal(await p.locator('.book tbody tr').count(), 10);
+  assert.equal(await p.locator('.book tbody tr').count(), 11);
+  const all = await load(p, 'Prüfbericht für alle');
+  assert.match(all.name, /^Prüfbericht \d+\.\d+\.\d{4}\.pdf$/);
+  fs.writeFileSync('shots/berichte/alle.pdf', all.bytes);
   for (const [file, text] of [['ohne-daten.pdf', 'gewöhnliches PDF'], ['kaputt.pdf', 'lässt sich nicht lesen'], ['bild.xml', 'kein lesbares XML']]) {
     await p.locator('.book tr', { hasText: file }).getByRole('button').click();
     await p.locator('.verdict').getByText(text).first().waitFor();
@@ -124,7 +146,7 @@ try {
   const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle speichern' }).click()]);
   const csv = fs.readFileSync(await dl.path(), 'utf8');
   assert.ok(csv.startsWith('\ufeff"Lieferant";"Rechnungsnummer"') && csv.includes(`"'=1+1"`) && csv.includes('"423,30";"80,43"'), csv);
-  assert.equal(csv.trim().split('\r\n').length, 11);
+  assert.equal(csv.trim().split('\r\n').length, 12);
   assert.deepEqual(outside, [], 'nichts verlässt den Rechner');
   console.log('✓ Oberfläche: Beispiele, eigene Dateien, Liste, Tabelle, keine fremde Adresse aufgerufen');
 
@@ -176,6 +198,41 @@ try {
   await w.getByText('Übernommen.').waitFor();
   assert.deepEqual(await w.evaluate(() => ['number', 'buyer.name', 'seller.phone', 'from'].map((n) => document.querySelector(`[name="${n}"]`).value)), ['2026-042', 'Teilehandel Brandt GmbH', '+49 1234 000000', '']);
   assert.match(await w.locator('#sums').textContent(), /Rechnungsbetrag305,89 €/);
+  // Abschlagsrechnung schreiben, daraus die Schlussrechnung
+  await w.locator('[name="kind"]').selectOption('part');
+  await fill({ number: '2026-050' });
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await w.getByRole('heading', { name: 'Abschlagsrechnung 2026-050 ist fertig' }).waitFor();
+  const part = await take('PDF mit Rechnungsdaten speichern');
+  fs.writeFileSync('shots/pdf/abschlag-aus-dem-browser.pdf', part.bytes);
+  await w.goto('about:blank');
+  await w.goto(`${base}schreiben/#art=final`);
+  assert.equal(await w.locator('#paid li').count(), 1);
+  await w.locator('#paid-files').setInputFiles([{ name: 'a.pdf', mimeType: 'application/pdf', buffer: part.bytes }, { name: 'leer.pdf', mimeType: 'application/pdf', buffer: plainPdf }]);
+  await w.getByText('Ohne Rechnungsdaten: leer.pdf').waitFor();
+  assert.deepEqual(await w.locator('#paid input').evaluateAll((l) => l.map((i) => i.value)), ['2026-050', new Date().toLocaleDateString('sv-SE'), '257,05', '48,84']);
+  assert.equal(await w.locator('[name="buyer.name"]').inputValue(), 'Teilehandel Brandt GmbH');
+  await w.getByRole('button', { name: 'Abschlag hinzufügen' }).click();
+  const hand = w.locator('#paid li').nth(1);
+  await hand.getByLabel('Nummer der Abschlagsrechnung').fill('2026-044');
+  await hand.getByLabel('vom').fill('2026-11-02');
+  await hand.getByLabel('Netto').fill('100');
+  assert.equal(await hand.getByLabel('Umsatzsteuer').inputValue(), '19,00');
+  await fill({ number: '2026-051', from: '2026-12-18' });
+  await w.getByLabel('Bezeichnung').fill('Rohbau: Hoftor mit Fundament');
+  await w.getByLabel('Einzelpreis netto').fill('2.000');
+  await w.locator('#attach').setInputFiles([{ name: 'Leistungsverzeichnis.pdf', mimeType: 'application/pdf', buffer: plainPdf }, { name: 'Leistungsverzeichnis.pdf', mimeType: 'application/pdf', buffer: plainPdf }]);
+  await w.getByText('Leistungsverzeichnis (2).pdf').waitFor();
+  assert.match(await w.locator('#sums').textContent(), /Rechnungsbetrag2\.380,00 €Abzüglich Abschläge-424,89 €Noch zu zahlen1\.955,11 €/);
+  await w.screenshot({ path: 'shots/schreiben-schluss.png', fullPage: true });
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await w.getByRole('heading', { name: 'Schlussrechnung 2026-051 ist fertig' }).waitFor();
+  fs.writeFileSync('shots/pdf/schluss-aus-dem-browser.pdf', (await take('PDF mit Rechnungsdaten speichern')).bytes);
+  await w.locator('#attach').setInputFiles([{ name: 'plan.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }]);
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await w.getByText('„plan.dwg“ darf keine Anlage sein').waitFor();
+  await w.getByRole('button', { name: 'plan.dwg entfernen' }).click();
+  await w.getByLabel('Meine Firma in diesem Browser merken').check();
   await w.getByLabel('Meine Firma in diesem Browser merken').uncheck();
   assert.equal(await w.evaluate(() => localStorage.length), 0);
   await w.locator('#template').setInputFiles({ name: 'leer.pdf', mimeType: 'application/pdf', buffer: plainPdf });
@@ -211,6 +268,30 @@ try {
   await q.getByRole('heading', { name: 'Ab 1. Januar 2028.' }).waitFor();
   await q.getByLabel('Ja', { exact: true }).check();
   await q.getByRole('heading', { name: 'Gar nicht, solange' }).waitFor();
+  const r = await visit(1200, 800, { bypassCSP: false }, 'leitweg-id/');
+  for (const [id, text] of [['04011000-1234512345-06', 'Empfänger in Bremen.'], ['04011000-1234512345-07', 'Die Prüfziffer passt nicht.'], ['abc', 'So ist keine Leitweg-ID aufgebaut.']]) { await r.getByLabel('Leitweg-ID').fill(id); await r.getByText(text).waitFor(); }
+  // Prüfen auf einer Unterseite, danach ohne Internet
+  const o = await visit(1200, 800, { bypassCSP: false }, 'xrechnung-oeffnen/');
+  await o.getByRole('button', { name: 'eine XRechnung' }).click();
+  await o.getByRole('heading', { name: 'Kurz ansehen, dann buchen' }).waitFor();
+  assert.equal(await o.getByRole('link', { name: 'BR-DE-15' }).getAttribute('href'), `${base}fehler/br-de-15/`);
+  await o.goto(base);
+  await o.getByRole('button', { name: 'ohne Internet ablegen' }).click();
+  await o.getByText('Fertig. Prüfen und Schreiben gehen jetzt auch ohne Internet.').waitFor();
+  await o.context().setOffline(true);
+  await o.reload();
+  await o.getByRole('button', { name: 'eine richtige' }).click();
+  await o.getByRole('heading', { name: 'In Ordnung' }).waitFor();
+  assert.match(await o.locator('.verdict').textContent(), /Geprüft nach: amtliches Schema, EN 16931/);
+  await load(o, 'Prüfbericht speichern');
+  await o.goto(`${base}schreiben/`);
+  await o.getByRole('heading', { name: 'E-Rechnung schreiben' }).waitFor();
+  await o.context().setOffline(false);
+  await o.goto(base);
+  await o.getByRole('button', { name: 'Abgelegte Seite wieder löschen' }).click();
+  await o.getByText('Gelöscht.').waitFor();
+  assert.deepEqual(await o.evaluate(async () => [(await caches.keys()).length, (await navigator.serviceWorker.getRegistrations()).length]), [0, 0]);
+  console.log('✓ Leitweg-ID, Unterseite, Nutzung ohne Internet');
   // jeder interne Verweis muss ankommen
   const dead = new Set();
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : e.name.endsWith('.html') ? [`${d}/${e.name}`] : []));
@@ -220,7 +301,7 @@ try {
     if (!fs.existsSync(/[\\/]$/.test(to) || href === '..' ? path.join(to, 'index.html') : to)) dead.add(`${file} → ${href}`);
   }
   assert.deepEqual([...dead], [], 'tote Verweise');
-  for (const [at, name] of [['schreiben/', 'schreiben'], ['fehler/', 'lexikon'], ['fehler/br-de-15/', 'fehlerseite'], ['ab-2027/', 'fristen'], ['datenschutz/', 'datenschutz'], ['lizenzen/', 'lizenzen']])
+  for (const [at, name] of [['schreiben/', 'schreiben'], ['fehler/', 'lexikon'], ['fehler/br-de-15/', 'fehlerseite'], ['ab-2027/', 'fristen'], ['handwerk/', 'handwerk'], ['xrechnung-oeffnen/', 'oeffnen'], ['leitweg-id/', 'leitweg'], ['datenschutz/', 'datenschutz'], ['lizenzen/', 'lizenzen']])
     for (const [size, o] of [[[1280, 900], {}], [[360, 740], { isMobile: true, hasTouch: true }]]) { const v = await visit(...size, o, at); await look(v, `${name}-${size[0]}`); await v.context().close(); }
   console.log('✓ Fehlerlexikon, Fristen, alle internen Verweise');
 
