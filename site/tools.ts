@@ -3,17 +3,19 @@ import { HOST, type Page } from './frame.ts';
 
 const app = (name: string, description: string, path: string) => ({ '@context': 'https://schema.org', '@type': 'WebApplication', name, description, url: `${HOST}/${path}`, inLanguage: 'de', applicationCategory: 'BusinessApplication', operatingSystem: 'Browser', offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' }, provider: { '@type': 'Organization', name: 'Balabanets KI & Solution', url: 'https://balabanets.uk' } });
 const OFFLINE = '<p class="small"><button type="button" class="link" id="offline" hidden></button> <span id="offline-state" role="status"></span></p>';
-const samples: [string, string][] = [['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['falsch-gerechnet.xml', 'eine falsch gerechnete'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler'], ['mit-anlage.xml', 'eine mit Anlage und Skonto'], ['nur-minimum.pdf', 'eine, die nicht als E-Rechnung zählt']];
+const samples: [string, string][] = [['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['abgefangen.eml', 'eine abgefangene E-Mail'], ['falsch-gerechnet.xml', 'eine falsch gerechnete'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler'], ['mit-anlage.xml', 'eine mit Anlage und Skonto'], ['nur-minimum.pdf', 'eine, die nicht als E-Rechnung zählt']];
 /** Dateien öffnen, Ergebnis und Liste. Gehört zu app.js. */
 export const checker = (list: [string, string][]) => `<section class="drop" id="drop" aria-label="Rechnungen öffnen">
-    <p><label class="btn" for="files">Rechnungen öffnen</label> <span>oder PDF- und XML-Dateien hierher ziehen, gern mehrere</span></p>
-    <input class="sr" type="file" id="files" multiple accept=".pdf,.xml,application/pdf,text/xml,application/xml">
+    <p><label class="btn" for="files">Rechnungen öffnen</label> <span>oder hierher ziehen: PDF, XML, ganze E-Mails, ZIP-Archive und Ordner</span></p>
+    <input class="sr" type="file" id="files" multiple accept=".pdf,.xml,.eml,.msg,.zip,.dat,.bin,application/pdf,text/xml,application/xml,message/rfc822,application/zip">
     <p class="samples">Zum Ausprobieren:
       ${list.map(([f, t]) => `<button type="button" data-sample="${f}">${t}</button>`).join('\n      ')}
     </p>
+    <p id="progress" role="status"></p>
   </section>
   <div id="view" aria-live="polite"></div>
-  <section id="book" class="book" hidden></section>`;
+  <section id="book" class="book" hidden></section>
+  <section id="memory" class="book" hidden></section>`;
 export const home: Page = {
   path: '', title: 'E-Rechnung prüfen: XRechnung und ZUGFeRD lesen, prüfen, mit dem PDF vergleichen', script: 'app.js',
   description: 'Kostenlos und ohne Hochladen: E-Rechnung lesbar anzeigen, nach den amtlichen Regeln prüfen, PDF und Daten vergleichen. Mit klarer Antwort, ob Sie buchen und bezahlen können.',
@@ -33,9 +35,10 @@ export const home: Page = {
       <tr><th scope="row">Amtliche Regeln</th><td>Schema, Regeln der europäischen Norm EN 16931 und der XRechnung 3.0, unverändert von den zuständigen Stellen übernommen.</td></tr>
       <tr><th scope="row">Umsatzsteuer</th><td>Fehlt eine Pflichtangabe, oder ist der Fehler nur technisch? Davon hängt ab, ob Sie buchen können. Auch nichtssagende Bezeichnungen wie „Diverses“ fallen auf.</td></tr>
       <tr><th scope="row">PDF und Daten</th><td>Betrag, Datum, Nummer und IBAN müssen in beiden gleich sein. Eine andere IBAN ist ein Zeichen für Betrug.</td></tr>
+      <tr><th scope="row">Frühere Rechnungen</th><td>Auf Wunsch führt Ihr Browser ein Merkbuch. Dann fällt auf, wenn ein Lieferant plötzlich eine andere IBAN nennt, seine E-Mail von einer fremden Adresse kommt oder eine Rechnung zum zweiten Mal da ist. Die IBAN prüft es auch bei gewöhnlichen PDFs.</td></tr>
       <tr><th scope="row">Rechnen und Prüfziffern</th><td>Alle Summen, die Umsatzsteuer, die IBAN und die Umsatzsteuer-ID.</td></tr>
     </tbody></table>
-    <p>Ob die Ware gekommen ist und der Preis stimmt, wissen nur Sie. Das Ergebnis ist keine Steuerberatung. Den Prüfbericht können Sie als PDF ablegen: als Nachweis, dass Sie sorgfältig geprüft haben.</p>
+    <p>Ob die Ware gekommen ist und der Preis stimmt, wissen nur Sie. Das Ergebnis ist keine Steuerberatung. Den Prüfbericht können Sie als PDF ablegen: als Nachweis, dass Sie sorgfältig geprüft haben. Das Paket für den Steuerberater enthält alles zusammen: die unveränderten Rechnungen, eine Liste und den Bericht.</p>
     <p>Bewahren Sie die empfangene Datei acht Jahre lang auf, nicht nur einen Ausdruck. <a href="ab-2027/">Was ab 2027 gilt</a></p>
     ${OFFLINE}
   </section>

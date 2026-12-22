@@ -1,5 +1,5 @@
 /** Prüfbericht zum Aufbewahren und lesbare Fassung einer reinen XML-Rechnung. Wird erst geladen, wenn jemand sie speichert. */
-import { day, money, typeName } from './check.ts';
+import { day, money, spaced, typeName } from './check.ts';
 import { RAN, state, tax, VERDICT, type Entry } from './entry.ts';
 import { rows, type Row } from './show.ts';
 import { LEFT, RIGHT, Sheet, type Fonts, type Style } from './sheet.ts';
@@ -38,9 +38,9 @@ export async function report(list: Entry[], fonts: Fonts, now = new Date()) {
     p.put(VERDICT[kind], LEFT, p.y + 2, { size: 11, b: true, red: kind === 'bad' || kind === 'none' });
     p.y += 20;
     pairs(p, [
-      ['Datei', `${e.file}, ${size(e.size)}`], ['SHA-256', e.hash], ['Geprüft am', `${when(e.at)} Uhr`],
+      ['Datei', `${e.file}, ${size(e.size)}`], ['SHA-256', e.hash], ...(e.beside ? [['PDF dazu', `${e.beside.file}, ${size(e.beside.size)}`], ['SHA-256', e.beside.hash]] as Row[] : []), ...(e.mail?.from ? [['Aus der E-Mail', `von ${e.mail.from}${e.mail.date ? ` vom ${day(e.mail.date)}` : ''}`]] as Row[] : []), ['Geprüft am', `${when(e.at)} Uhr`],
       ...(e.ran.length ? [['Geprüft nach', e.ran.map((r) => RAN[r]).join(', ')]] as Row[] : []),
-      ...(v ? [['Rechnungsdatum', day(v.date)], ['Betrag', `netto ${money(v.sum.net, v.currency)}, Umsatzsteuer ${money(v.sum.tax, v.currency)}, brutto ${money(v.sum.gross, v.currency)}, zu zahlen ${money(v.sum.due, v.currency)}`]] as Row[] : []),
+      ...(v ? [['Rechnungsdatum', day(v.date)], ['Betrag', `netto ${money(v.sum.net, v.currency)}, Umsatzsteuer ${money(v.sum.tax, v.currency)}, brutto ${money(v.sum.gross, v.currency)}, zu zahlen ${money(v.sum.due, v.currency)}`], ...(v.pay.iban ? [['IBAN', spaced(v.pay.iban)]] : [])] as Row[] : []), ...(e.bank ? [['Bankverbindung', e.bank.de]] as Row[] : []),
     ]);
     p.y += 6;
     p.room(30);
@@ -48,7 +48,7 @@ export async function report(list: Entry[], fonts: Fonts, now = new Date()) {
     if (!e.findings.length) p.text(`Keine. Pflichtangaben sind da, die Summen stimmen${e.pdf ? ', PDF und Daten sagen dasselbe' : ''}.`);
     pairs(p, e.findings.map((f): Row => [LEVEL[f.level], `${f.text} (${f.rule})`]), {}, LEFT + 52);
     if (e.quiet) p.text(`Dazu ${e.quiet === 1 ? 'ein technischer Hinweis' : `${e.quiet} technische Hinweise`} ohne Folgen.`);
-    if (note) { p.y += 4; p.text(note); }
+    if (note) { p.y += 4; p.text(note.de); }
     if (e.pairs.length) {
       p.y += 6;
       p.room(16 + e.pairs.length * 13);

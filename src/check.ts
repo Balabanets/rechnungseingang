@@ -3,10 +3,11 @@ import { meaning } from './meaning.ts';
 import type { Invoice } from './read.ts';
 
 /**
+ * `text` ist deutsch, `here` dasselbe in der Sprache der Seite, `ask` geht an den Lieferanten.
  * `error`: erst klären, dann bezahlen. `format`: umsatzsteuerlich keine E-Rechnung. `hint`: ansehen, aber kein Hindernis.
- * `rule` nennt die Regel der Norm oder das Gesetz, `duty` die betroffene Pflichtangabe nach § 14 Abs. 4 UStG.
+ * `rule` nennt die Regel der Norm oder das Gesetz, `duty` die betroffene Pflichtangabe nach § 14 Abs. 4 UStG, `act` was ein Rückruf bestätigen kann.
  */
-export type Finding = { level: 'error' | 'format' | 'hint'; rule: string; text: string; ask?: string; duty?: number };
+export type Finding = { level: 'error' | 'format' | 'hint'; rule: string; text: string; here?: string; ask?: string; duty?: number; act?: 'iban' | 'sender' };
 
 /** Beträge in Hundertsteln, damit nichts an Gleitkommazahlen scheitert. Leeres Feld ist 0, Unlesbares NaN. */
 export const cents = (s: string) => (s === '' ? 0 : /^-?\d+(\.\d+)?$/.test(s) ? Math.round(Number(s) * 100 + (s.startsWith('-') ? -1e-7 : 1e-7)) : NaN);
@@ -23,12 +24,19 @@ export const day = (iso: string) => (isDate(iso) ? iso.split('-').reverse().join
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
 const safeDate = (s: string) => { try { return isDate(s); } catch { return false; } };
 
+/** Länge der IBAN je Land, nach dem Verzeichnis von SWIFT */
+const IBAN = Object.fromEntries('AD24 AL28 AT20 BA20 BE16 BG22 CH21 CY28 CZ24 DE22 DK18 EE20 ES24 FI18 FO18 FR27 GB22 GE22 GI23 GL18 GR27 HR21 HU28 IE22 IL23 IS26 IT27 LI21 LT20 LU20 LV21 MC27 MD24 ME22 MK19 MT31 NL18 NO15 PL28 PT25 RO24 RS22 SE24 SI19 SK24 SM27 TR26 UA29 VA22 XK20'.split(' ').map((x) => [x.slice(0, 2), Number(x.slice(2))]));
 export function ibanOk(raw: string) {
   const s = raw.replace(/\s/g, '').toUpperCase();
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s) || (s.startsWith('DE') && s.length !== 22)) return false;
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s) || s.length !== (IBAN[s.slice(0, 2)] ?? s.length) || (s.startsWith('DE') && /[A-Z]/.test(s.slice(2)))) return false;
   let rest = 0;
   for (const c of s.slice(4) + s.slice(0, 4)) rest = Number(String(rest) + parseInt(c, 36)) % 97;
   return rest === 1;
+}
+/** Alle gültigen IBANs in einem Text, gleich wie sie getrennt sind */
+export function ibansIn(text: string) {
+  const s = text.replace(/\s/g, '').toUpperCase();
+  return [...new Set([...s.matchAll(/(?=([A-Z]{2})\d{2})/g)].map((m) => s.slice(m.index, m.index + (IBAN[m[1]] ?? 0))).filter(ibanOk))];
 }
 /** Prüfziffer der deutschen Umsatzsteuer-Identifikationsnummer (ISO 7064, MOD 11,10) */
 export function vatIdOk(id: string) {
@@ -219,8 +227,7 @@ export function compare(v: Invoice, pdf: string): Pair[] {
   amount('Brutto', v.sum.gross, /brutto|gesamtbetrag|rechnungsbetrag|endbetrag/gi, true);
   if (cents(v.sum.due) !== cents(v.sum.gross)) amount('Zahlbetrag', v.sum.due, /zahlbetrag|zu zahlen/gi, true);
   const iban = v.pay.iban.replace(/\s/g, '').toUpperCase();
-  const others = [...tight.matchAll(/[A-Z]{2}\d{20}/g)].map((x) => x[0]).filter((x) => ibanOk(x));
-  word('IBAN', spaced(iban), tight.includes(iban), [...new Set(others)].map(spaced).join(', '));
+  word('IBAN', spaced(iban), tight.includes(iban), ibansIn(pdf).map(spaced).join(', '));
   word('Umsatzsteuer-ID', v.seller.vatId, tight.includes(v.seller.vatId.replace(/\s/g, '').toUpperCase()), tight.match(/DE\d{9}(?!\d)/)?.[0]);
   return out;
 }

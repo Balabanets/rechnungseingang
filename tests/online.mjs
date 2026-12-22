@@ -14,7 +14,7 @@ page.on('request', (r) => { if (!r.url().startsWith(base) && !/^(blob|data):/.te
 try {
   const start = Date.now();
   await page.goto(base);
-  for (const [name, verdict] of [['eine richtige', 'In Ordnung'], ['eine gefälschte', 'Erst klären, dann bezahlen'], ['eine falsch gerechnete', 'Erst klären, dann bezahlen'], ['eine mit harmlosem Fehler', 'Kurz ansehen, dann buchen'], ['eine mit Anlage und Skonto', 'In Ordnung'], ['eine, die nicht als E-Rechnung zählt', 'Keine E-Rechnung']]) {
+  for (const [name, verdict] of [['eine richtige', 'In Ordnung'], ['eine gefälschte', 'Erst klären, dann bezahlen'], ['eine abgefangene E-Mail', 'Erst klären, dann bezahlen'], ['eine falsch gerechnete', 'Erst klären, dann bezahlen'], ['eine mit harmlosem Fehler', 'Kurz ansehen, dann buchen'], ['eine mit Anlage und Skonto', 'In Ordnung'], ['eine, die nicht als E-Rechnung zählt', 'Keine E-Rechnung']]) {
     await page.getByRole('button', { name, exact: true }).click();
     await page.waitForFunction((n) => document.querySelectorAll('.book tbody tr').length === n && !document.body.classList.contains('busy'), (await page.locator('.book tbody tr').count()) + 1);
     assert.equal(await page.locator('#verdict').textContent(), verdict, name);

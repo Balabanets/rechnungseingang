@@ -1,4 +1,6 @@
 /** Liest die beiden zugelassenen Schreibweisen der europäischen Norm (CII und UBL) in ein gemeinsames Modell. */
+import { say, type Said } from './lang.ts';
+
 export type Party = { name: string; street: string; zip: string; city: string; country: string; vatId: string; taxNo: string; mail: string; person: string; phone: string };
 export type Line = { id: string; name: string; note: string; qty: string; unit: string; price: string; base: string; net: string; cat: string; rate: string; counts: boolean };
 export type Vat = { cat: string; rate: string; base: string; amount: string; reason: string };
@@ -15,7 +17,10 @@ export type Invoice = {
   /** Weitere Angaben, die nur angezeigt werden: Vertrag, Projekt, Lieferanschrift und so weiter */
   more: [label: string, value: string][];
 };
-export class NotAnInvoice extends Error {}
+export class NotAnInvoice extends Error {
+  said: Said;
+  constructor(said: Said) { super(said.de); this.said = said; }
+}
 
 /** Folgt einem Pfad ohne Rücksicht auf Namensraumkürzel, die jedes Programm anders wählt */
 function all(from: Element | undefined, path: string): Element[] {
@@ -31,12 +36,12 @@ const date = (s: string) => (/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 
 
 export function readXml(source: string): Invoice {
   const doc = new DOMParser().parseFromString(source.replace(/^\uFEFF/, ''), 'application/xml');
-  if (doc.querySelector('parsererror')) throw new NotAnInvoice('Die Datei ist kein lesbares XML. Sie ist beschädigt oder unvollständig.');
+  if (doc.querySelector('parsererror')) throw new NotAnInvoice(say('Die Datei ist kein lesbares XML. Sie ist beschädigt oder unvollständig.'));
   const root = doc.documentElement;
   if (root.localName === 'CrossIndustryInvoice') return cii(root);
   if (root.localName === 'Invoice' || root.localName === 'CreditNote') return ubl(root);
-  if (root.localName === 'CrossIndustryDocument') throw new NotAnInvoice('Das ist das alte Format ZUGFeRD 1.0. Es gilt nicht als E-Rechnung, der Lieferant muss auf eine neuere Fassung umstellen.');
-  throw new NotAnInvoice(`Das ist XML, aber keine Rechnung (gefunden: ${root.localName}).`);
+  if (root.localName === 'CrossIndustryDocument') throw new NotAnInvoice(say('Das ist das alte Format ZUGFeRD 1.0. Es gilt nicht als E-Rechnung, der Lieferant muss auf eine neuere Fassung umstellen.'));
+  throw new NotAnInvoice(say('Das ist XML, aber keine Rechnung (gefunden: {name}).', { name: root.localName }));
 }
 
 function cii(root: Element): Invoice {

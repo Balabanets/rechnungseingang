@@ -79,7 +79,7 @@ th { text-align: left; font-weight: 600; }
 .book :is(th, td):last-child { text-align: right; padding-right: .3rem; }
 .book tr[aria-current] td { background: #eef2f4; }
 .book td button { font-weight: 600; } .book .bad { color: var(--red); } .book .good { color: var(--green); } .book .look { color: #7a5a00; }
-.book .small { margin-top: .8rem; }
+.book .small { margin-top: .8rem; } .book td small { margin-left: .4rem; } .book summary { width: fit-content; } .trouble { color: var(--red); font-weight: 600; } #progress:empty { display: none; }
 
 @media (max-width: 60rem) { .top, .papers { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 34rem) {

@@ -101,6 +101,14 @@ export async function pdf(shown: Data, xml: string | null) {
   return doc.save();
 }
 
+/** E-Mail mit einer Anlage */
+export function mail(o: { from: string; subject: string; date: string; text: string; head?: string; files: { name: string; mime: string; bytes: Uint8Array }[] }) {
+  const word = (s: string) => `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`;
+  const lines = (b: Uint8Array | string) => Buffer.from(b).toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
+  const part = (type: string, body: string, more = '') => `--teil\r\nContent-Type: ${type}\r\nContent-Transfer-Encoding: base64\r\n${more}\r\n${body}\r\n`;
+  return `${o.head ?? ''}From: ${o.from}\r\nTo: ${BUYER.mail}\r\nSubject: ${word(o.subject)}\r\nDate: ${o.date}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="teil"\r\n\r\n${part('text/plain; charset=utf-8', lines(o.text))}${o.files.map((f) => part(f.mime, lines(f.bytes), `Content-Disposition: attachment; filename="${word(f.name)}"\r\n`)).join('')}--teil--\r\n`;
+}
+
 /** Anlage zur Beispielrechnung */
 async function sheet() {
   const doc = await PDFDocument.create();
@@ -125,7 +133,13 @@ export async function samples(): Promise<Record<string, Uint8Array | string>> {
   const strom: Data = { ...base, number: 'EL-2026-207', date: '2026-12-17', due: '2027-01-16', delivery: '2026-12-16', seller: 'Elektro Lindner GmbH', street: 'Musterallee 41', mail: 'rechnung@elektro-lindner.example', iban: iban('6612008'), vatId: vatId('99443322'), profile: xr,
     items: [{ name: 'Hebebühne neu angeschlossen', qty: 6.5, unit: 'HUR', price: 68, text: 'Leitung und Absicherung erneuert, Prüfung nach DIN VDE 0100-600' }, { name: 'Material für Anschluss Hebebühne', qty: 1, unit: 'LS', price: 214.8, text: 'NYM-J 5 x 4 mm², 18 m; Leitungsschutzschalter C 32 A; Hauptschalter 40 A' }],
     terms: '#SKONTO#TAGE=10#PROZENT=2.00#\n', note: 'Der Stundenzettel liegt der Rechnung als Anlage bei.', file: { name: 'Stundenzettel.pdf', bytes: await sheet() } };
+  // Abgefangen: Bankverbindung in PDF und Daten gleich geändert, dazu eine Adresse mit einem Buchstaben weniger
+  const fake: Data = { ...base, number: 'TB-2026-0127', date: '2026-12-18', due: '2027-01-01', delivery: '2026-12-17', iban: iban('99000888'), items: [{ name: 'Kupplungssatz mit Ausrücklager', qty: 2, unit: 'SET', price: 214.5 }, { name: 'Zahnriemensatz mit Wasserpumpe', qty: 3, unit: 'SET', price: 138.9 }] };
+  const earlier = [['TB-2026-0071', '2026-09-02', 41233], ['TB-2026-0088', '2026-10-07', 18790], ['TB-2026-0102', '2026-11-16', 60214]] as const;
   return {
+    'abgefangen.eml': mail({ from: 'Teilehandel Brandt GmbH <rechnung@teilehandel-brant.example>', subject: 'Ihre Rechnung TB-2026-0127', date: 'Fri, 18 Dec 2026 09:12:00 +0100', text: 'Guten Tag,\n\nanbei unsere Rechnung. Bitte beachten Sie unsere neue Bankverbindung.\n\nMit freundlichen Grüßen\nTeilehandel Brandt GmbH\n', files: [{ name: 'Rechnung TB-2026-0127.pdf', mime: 'application/pdf', bytes: await pdf(fake, cii(fake)) }] }),
+    // Was das Merkbuch über den Lieferanten der Beispiele schon weiß
+    'merkbuch.json': JSON.stringify({ bills: earlier.map(([number, date, amount]) => ({ name: base.seller, vatId: base.vatId, taxNo: '', number, date, amount, currency: 'EUR', ibans: [base.iban], sender: base.mail.split('@')[1], hash: number, file: `${number}.pdf`, at: `${date}T09:00:00.000Z` })), sure: [] }),
     'in-ordnung.pdf': await pdf(base, cii(base)),
     'mit-anlage.xml': ubl(strom),
     'andere-iban.pdf': await pdf({ ...base, number: 'TB-2026-0131' }, cii({ ...base, number: 'TB-2026-0131', iban: iban('99000777') })),

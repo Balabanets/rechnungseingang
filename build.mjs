@@ -28,7 +28,7 @@ const rules = Object.fromEntries(['en16931-cii', 'en16931-ubl', 'xrechnung-cii',
 for (const [name, content] of Object.entries({ ...rules, levels: levels(), 'schema-cii': schemas(['cii']), 'schema-ubl': schemas(['common', 'maindoc']) })) fs.writeFileSync(`dist/regeln/${name}.json`, JSON.stringify(content));
 fs.mkdirSync('dist/beispiele');
 for (const [name, content] of Object.entries(await samples())) fs.writeFileSync(`dist/beispiele/${name}`, content);
-const licences = ['pdfjs-dist/LICENSE', 'fontoxpath/LICENSE.md', 'libxml2-wasm/LICENSE', 'libxml2-wasm/LICENSE.libxml2', '@xmldom/xmldom/LICENSE', 'pdf-lib/LICENSE.md', '@ibm/plex-sans/LICENSE.txt'].map((f) => `${'='.repeat(80)}\n${f}\n${'='.repeat(80)}\n${fs.readFileSync(`node_modules/${f}`, 'utf8')}`);
+const licences = ['pdfjs-dist/LICENSE', 'fontoxpath/LICENSE.md', 'libxml2-wasm/LICENSE', 'libxml2-wasm/LICENSE.libxml2', '@xmldom/xmldom/LICENSE', 'pdf-lib/LICENSE.md', 'postal-mime/LICENSE.txt', 'fflate/LICENSE', 'cfb/LICENSE', '@ibm/plex-sans/LICENSE.txt'].map((f) => `${'='.repeat(80)}\n${f}\n${'='.repeat(80)}\n${fs.readFileSync(`node_modules/${f}`, 'utf8')}`);
 fs.writeFileSync('dist/lizenzen.txt', [...licences, `${'='.repeat(80)}\nRegeln der XRechnung (KoSIT)\n${'='.repeat(80)}\n${fs.readFileSync('rules/LICENSE-xrechnung-schematron.txt', 'utf8')}`].join('\n\n'));
 const all = [home, write, ...pages(rules)];
 for (const p of all) {

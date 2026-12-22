@@ -1,40 +1,12 @@
 // Prüft Regeln und Oberfläche im echten Browser: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
 import { cii, iban, pdf, sums, ubl, vatId } from '../samples.ts';
+import { base, close, look, outside, problems, visit } from './browser.mjs';
 
-const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2', wasm: 'application/wasm' };
-const outside = [];
-const server = http.createServer((q, r) => {
-  const f = path.join('dist', decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
-  fs.existsSync(f) ? r.writeHead(200, { 'content-type': TYPES[f.split('.').at(-1)] ?? 'application/octet-stream' }).end(fs.readFileSync(f)) : r.writeHead(404).end();
-}).listen(0);
-const base = `http://localhost:${server.address().port}/`;
 const { outputFiles } = await build({ stdin: { contents: "export * from './src/read.ts'; export * from './src/check.ts';", resolveDir: '.' }, bundle: true, format: 'iife', globalName: 'lib', write: false });
-const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-fs.mkdirSync('shots', { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome' });
-const problems = [];
-async function visit(width, height, o = {}, at = '') {
-  const c = await browser.newContext({ viewport: { width, height }, bypassCSP: o.csp !== false, permissions: ['clipboard-read', 'clipboard-write'], reducedMotion: 'reduce', ...o });
-  const p = await c.newPage();
-  p.on('pageerror', (e) => problems.push(`JS: ${e.message}`));
-  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`Konsole: ${m.text()}`));
-  p.on('request', (r) => { if (!r.url().startsWith(base) && !/^(blob|data):/.test(r.url())) outside.push(r.url()); });
-  await p.goto(base + at);
-  return p;
-}
-async function look(p, name) {
-  await p.screenshot({ path: `shots/${name}.png`, fullPage: true });
-  if (await p.evaluate(() => document.documentElement.scrollWidth) > p.viewportSize().width) problems.push(`${name}: breiter als der Bildschirm`);
-  await p.evaluate(axe);
-  problems.push(...(await p.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] }).then((r) => r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).slice(0, 3)}`)))).map((x) => `${name}: ${x}`));
-}
 const good = {
   number: 'A-1', date: '2027-01-05', due: '2027-01-19', delivery: '2027-01-04', profile: 'urn:cen.eu:en16931:2017', iban: iban('4711001234'), vatId: vatId('99887766'), seller: 'Müller & Söhne', street: 'Weg 1', city: '12345 Musterstadt', mail: 'a@b.example', rate: 19,
   items: [{ name: 'Teil <b>', qty: 3, unit: 'H87', price: 19.99 }, { name: 'Öl', qty: 2.5, unit: 'LTR', price: 4.2 }],
@@ -129,12 +101,14 @@ try {
   // eigene Dateien, darunter Unbrauchbares und eine doppelte
   const plainPdf = Buffer.from(await pdf(good, null));
   await p.locator('#files').setInputFiles([
-    { name: 'doppelt.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync('dist/beispiele/in-ordnung.pdf') }, { name: 'ohne-daten.pdf', mimeType: 'application/pdf', buffer: plainPdf },
+    ...['einmal.pdf', 'doppelt.pdf'].map((name) => ({ name, mimeType: 'application/pdf', buffer: fs.readFileSync('dist/beispiele/in-ordnung.pdf') })), { name: 'ohne-daten.pdf', mimeType: 'application/pdf', buffer: plainPdf },
     { name: 'kaputt.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 kaputt') }, { name: 'bild.xml', mimeType: 'text/xml', buffer: Buffer.from([1, 2, 3]) },
     { name: 'latin1.xml', mimeType: 'text/xml', buffer: Buffer.from(ubl({ ...good, number: '=1+1', seller: 'Käse Größe' }).replace('UTF-8', 'ISO-8859-1'), 'latin1') },
   ]);
-  await p.getByText('liegt schon vor').waitFor();
-  assert.equal(await p.locator('.book tbody tr').count(), 11);
+  await p.locator('.book tr', { hasText: 'Käse Größe' }).waitFor();
+  assert.equal(await p.locator('#book tbody tr').count(), 6, 'Beispiele sind weg, sobald echte Rechnungen da sind');
+  await p.locator('[data-show="1"]').click();
+  assert.match(await p.locator('.verdict').textContent(), /Erst klären.*liegt schon vor \(einmal\.pdf\)/s);
   const all = await load(p, 'Prüfbericht für alle');
   assert.match(all.name, /^Prüfbericht \d+\.\d+\.\d{4}\.pdf$/);
   fs.writeFileSync('shots/berichte/alle.pdf', all.bytes);
@@ -146,7 +120,7 @@ try {
   const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle speichern' }).click()]);
   const csv = fs.readFileSync(await dl.path(), 'utf8');
   assert.ok(csv.startsWith('\ufeff"Lieferant";"Rechnungsnummer"') && csv.includes(`"'=1+1"`) && csv.includes('"423,30";"80,43"'), csv);
-  assert.equal(csv.trim().split('\r\n').length, 12);
+  assert.equal(csv.trim().split('\r\n').length, 7);
   assert.deepEqual(outside, [], 'nichts verlässt den Rechner');
   console.log('✓ Oberfläche: Beispiele, eigene Dateien, Liste, Tabelle, keine fremde Adresse aufgerufen');
 
@@ -241,7 +215,7 @@ try {
   const back = await visit(1200, 800);
   const own = fs.readdirSync('shots/pdf').filter((f) => f.endsWith('.pdf')).map((f) => ({ name: f, mimeType: 'application/pdf', buffer: fs.readFileSync(`shots/pdf/${f}`) }));
   await back.locator('#files').setInputFiles([...own, { name: xr.name, mimeType: 'text/xml', buffer: xr.bytes }]);
-  await back.waitForFunction((n) => document.querySelectorAll('.book tbody tr').length === n && !document.body.classList.contains('busy'), own.length + 1);
+  await back.waitForFunction((n) => document.querySelectorAll('#book tbody tr').length === n && !document.body.classList.contains('busy'), own.length + 1);
   for (const [i, { name }] of own.entries()) {
     await back.locator(`[data-show="${i}"]`).click();
     await back.locator('.sheet canvas').first().waitFor();
@@ -314,8 +288,7 @@ try {
   await look(phone, 'telefon');
   console.log('✓ Barrierefreiheit und Telefon');
 } finally {
-  await browser.close();
-  server.close();
+  await close();
 }
 // zwei Meldungen von pdf.js zur absichtlich kaputten Datei zählen nicht
 const real = [...new Set(problems)].filter((x) => !/Indexing all PDF objects|^Konsole: \w{1,3}$/.test(x));
