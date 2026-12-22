@@ -87,7 +87,7 @@ const M: Record<string, [string, string, number?]> = {
   'BR-CO-23': ['Bei einem Nachlass in einer Position fehlt der Grund.', 'Grund des Nachlasses eintragen (BT-139).'],
   'BR-CO-24': ['Bei einem Zuschlag in einer Position fehlt der Grund.', 'Grund des Zuschlags eintragen (BT-144).'],
   'BR-CO-25': ['Es steht nirgends, bis wann zu zahlen ist.', 'Fälligkeitsdatum oder Zahlungsbedingungen eintragen (BT-9, BT-20).'],
-  'BR-CO-26': ['Der Lieferant ist nicht eindeutig zu erkennen: Umsatzsteuer-ID, Registernummer und Lieferantennummer fehlen alle.', 'Eine davon eintragen, am besten die Umsatzsteuer-ID (BT-31).'],
+  'BR-CO-26': ['Der Lieferant ist nicht eindeutig zu erkennen: Umsatzsteuer-ID, Registernummer und Lieferantennummer fehlen alle.', 'Umsatzsteuer-ID eintragen (BT-31). Wer keine hat, schreibt seine Steuernummer zusätzlich als Kennung des Verkäufers hinein (BT-29).'],
   'BR-CL-01': ['Die Art des Belegs ist mit einem unbekannten Code angegeben.', 'Zulässigen Code verwenden (BT-3), zum Beispiel 380 für Rechnung.'],
   'BR-CL-04': ['Die Währung ist mit einem unbekannten Code angegeben.', 'Dreistelligen Code nach ISO 4217 verwenden (BT-5), zum Beispiel EUR.', 7],
   'BR-CL-14': ['Ein Land ist mit einem unbekannten Code angegeben.', 'Zweistelligen Ländercode nach ISO 3166-1 verwenden, zum Beispiel DE.'],

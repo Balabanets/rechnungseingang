@@ -1,5 +1,5 @@
 /** Liest die beiden zugelassenen Schreibweisen der europäischen Norm (CII und UBL) in ein gemeinsames Modell. */
-export type Party = { name: string; street: string; zip: string; city: string; country: string; vatId: string; taxNo: string; mail: string };
+export type Party = { name: string; street: string; zip: string; city: string; country: string; vatId: string; taxNo: string; mail: string; person: string; phone: string };
 export type Line = { id: string; name: string; note: string; qty: string; unit: string; price: string; base: string; net: string; cat: string; rate: string; counts: boolean };
 export type Vat = { cat: string; rate: string; base: string; amount: string; reason: string };
 export type Extra = { charge: boolean; amount: string; reason: string };
@@ -43,6 +43,7 @@ function cii(root: Element): Invoice {
     return {
       name: text(p, 'Name'), street: text(a, 'LineOne'), zip: text(a, 'PostcodeCode'), city: text(a, 'CityName'), country: text(a, 'CountryID'),
       vatId: byScheme(p, 'SpecifiedTaxRegistration/ID', 'VA'), taxNo: byScheme(p, 'SpecifiedTaxRegistration/ID', 'FC'), mail: text(p, 'DefinedTradeContact/EmailURIUniversalCommunication/URIID') || text(p, 'URIUniversalCommunication/URIID'),
+      person: text(p, 'DefinedTradeContact/PersonName'), phone: text(p, 'DefinedTradeContact/TelephoneUniversalCommunication/CompleteNumber'),
     };
   };
   const extra = (e: Element): Extra => ({ charge: text(e, 'ChargeIndicator/Indicator') === 'true', amount: text(e, 'ActualAmount'), reason: text(e, 'Reason') });
@@ -86,7 +87,7 @@ function ubl(root: Element): Invoice {
     const tax = all(p, 'PartyTaxScheme').map((t) => [text(t, 'TaxScheme/ID'), text(t, 'CompanyID')]);
     return {
       name: text(p, 'PartyLegalEntity/RegistrationName') || text(p, 'PartyName/Name'), street: text(a, 'StreetName'), zip: text(a, 'PostalZone'), city: text(a, 'CityName'), country: text(a, 'Country/IdentificationCode'),
-      vatId: tax.find(([s]) => s === 'VAT')?.[1] ?? '', taxNo: tax.find(([s]) => s !== 'VAT')?.[1] ?? '', mail: text(p, 'Contact/ElectronicMail'),
+      vatId: tax.find(([s]) => s === 'VAT')?.[1] ?? '', taxNo: tax.find(([s]) => s !== 'VAT')?.[1] ?? '', mail: text(p, 'Contact/ElectronicMail'), person: text(p, 'Contact/Name'), phone: text(p, 'Contact/Telephone'),
     };
   };
   const sum = one(root, 'LegalMonetaryTotal');
@@ -114,4 +115,15 @@ function ubl(root: Element): Invoice {
     pay: { code: text(means, 'PaymentMeansCode'), iban: text(means, 'PayeeFinancialAccount/ID'), bic: text(means, 'PayeeFinancialAccount/FinancialInstitutionBranch/ID'), name: text(means, 'PayeeFinancialAccount/Name'), ref: text(means, 'PaymentID') },
     terms: text(root, 'PaymentTerms/Note'), notes: all(root, 'Note').map((n) => n.textContent!.trim()).filter(Boolean),
   };
+}
+
+/** XML nennt seine Kodierung in der ersten Zeile, ältere Programme schreiben ISO-8859-1 */
+export function decode(raw: Uint8Array) {
+  const utf16 = raw[0] === 0xff && raw[1] === 0xfe ? 'utf-16le' : raw[0] === 0xfe && raw[1] === 0xff ? 'utf-16be' : null;
+  const head = new TextDecoder('latin1').decode(raw.slice(0, 200));
+  try {
+    return new TextDecoder(utf16 ?? head.match(/encoding=["']([\w-]+)["']/i)?.[1] ?? 'utf-8').decode(raw);
+  } catch {
+    return new TextDecoder().decode(raw);
+  }
 }

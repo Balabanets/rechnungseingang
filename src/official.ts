@@ -18,7 +18,12 @@ export function validate(doc: Document, rules: RuleSet, strict = false): Violati
   for (const pattern of rules.patterns) {
     const done = new Set<Node>();
     for (const rule of pattern) {
-      const nodes = (evaluateXPathToNodes(rule.context, doc, null, null, options) as Node[]).filter((n) => !done.has(n));
+      let nodes: Node[] = [];
+      try {
+        nodes = (evaluateXPathToNodes(rule.context, doc, null, null, options) as Node[]).filter((n) => !done.has(n));
+      } catch {
+        // Lässt sich das Muster selbst nicht ausrechnen, passt es nicht: so steht es in XSLT 2.0, Abschnitt 5.5.4
+      }
       for (const n of nodes) {
         done.add(n);
         for (const a of rule.asserts) {

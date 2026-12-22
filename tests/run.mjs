@@ -11,7 +11,7 @@ import { cii, iban, pdf, sums, ubl, vatId } from '../samples.ts';
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2', wasm: 'application/wasm' };
 const outside = [];
 const server = http.createServer((q, r) => {
-  const f = path.join('dist', q.url === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0]));
+  const f = path.join('dist', decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
   fs.existsSync(f) ? r.writeHead(200, { 'content-type': TYPES[f.split('.').at(-1)] ?? 'application/octet-stream' }).end(fs.readFileSync(f)) : r.writeHead(404).end();
 }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
@@ -20,13 +20,13 @@ const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe
 fs.mkdirSync('shots', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome' });
 const problems = [];
-async function visit(width, height, o = {}) {
+async function visit(width, height, o = {}, at = '') {
   const c = await browser.newContext({ viewport: { width, height }, bypassCSP: o.csp !== false, permissions: ['clipboard-read', 'clipboard-write'], reducedMotion: 'reduce', ...o });
   const p = await c.newPage();
   p.on('pageerror', (e) => problems.push(`JS: ${e.message}`));
   p.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`Konsole: ${m.text()}`));
   p.on('request', (r) => { if (!r.url().startsWith(base) && !/^(blob|data):/.test(r.url())) outside.push(r.url()); });
-  await p.goto(base);
+  await p.goto(base + at);
   return p;
 }
 async function look(p, name) {
@@ -62,6 +62,9 @@ try {
     [cii(good).replaceAll('<ram:CategoryCode>S', '<ram:CategoryCode>AE').replaceAll('Percent>19<', 'Percent>0<').replaceAll('13.39', '0.00').replaceAll('83.86', '70.47'), ['?BR-AE-10', '?§ 13b UStG']],
   ];
   for (const [xml, want] of cases) { const got = await rules(xml); assert.ok(want.every((w) => got.includes(w)), `${want} erwartet, bekommen: ${got}`); if (want.every((w) => w[0] === '?')) assert.ok(!got.some((g) => g[0] === '!'), `kein Fehler erwartet: ${got}`); }
+  const relaxed = async (xml) => t.evaluate((x) => { const v = lib.readXml(x); return lib.relax(lib.check(v, '2027-01-10'), v).map((f) => `${f.level} ${f.rule} ${f.duty ?? '-'}`); }, xml);
+  assert.deepEqual(await relaxed(cii({ ...good, number: '' })), ['hint BR-02 -'], 'bis 250 € ohne Nummer erlaubt');
+  assert.deepEqual(await relaxed(cii({ ...good, number: '', items: [{ name: 'Teil', qty: 1, unit: 'H87', price: 900 }] })), ['error BR-02 4']);
   assert.match((await run('<a><b></a>')).error, /kein lesbares XML/);
   assert.match((await run('<html/>')).error, /keine Rechnung/);
   assert.match((await run('<x:CrossIndustryDocument xmlns:x="u"/>')).error, /ZUGFeRD 1\.0/);
@@ -124,6 +127,102 @@ try {
   assert.equal(csv.trim().split('\r\n').length, 11);
   assert.deepEqual(outside, [], 'nichts verlässt den Rechner');
   console.log('✓ Oberfläche: Beispiele, eigene Dateien, Liste, Tabelle, keine fremde Adresse aufgerufen');
+
+  // ---------- Schreiben ----------
+  const w = await visit(1280, 900, { bypassCSP: false }, 'schreiben/');
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await w.getByText('Angaben fehlen oder stimmen nicht').waitFor();
+  assert.equal(await w.evaluate(() => document.activeElement.name), 'seller.name', 'springt zur ersten Lücke');
+  await w.screenshot({ path: 'shots/schreiben-leer.png', fullPage: true });
+  const fill = async (o) => { for (const [k, v] of Object.entries(o)) await w.locator(`[name="${k}"]`).fill(v); };
+  await fill({ 'seller.name': 'Werkstatt Kolbe & Tochter', 'seller.street': 'Beispielweg 27', 'seller.zip': '12345', 'seller.city': 'Musterstadt', 'seller.taxNo': '123/4567/8901', 'seller.vatId': vatId('99554433'), 'seller.iban': iban('4711001234').replace(/(.{4})/g, '$1 '), 'seller.person': 'Jana Kolbe', 'seller.phone': '+49 1234 000000', 'seller.mail': 'rechnung@werkstatt-kolbe.example', 'buyer.name': 'Teilehandel Brandt GmbH', 'buyer.street': 'Musterring 8', 'buyer.zip': '12345', 'buyer.city': 'Musterstadt', number: '2026-041', from: '2026-12-18', note: 'Vielen Dank für Ihren Auftrag.' });
+  await w.getByLabel('Meine Firma in diesem Browser merken').check();
+  await w.getByLabel('Bezeichnung').fill('Inspektion mit Ölwechsel');
+  await w.getByLabel('Einzelpreis netto').fill('199');
+  await w.getByRole('button', { name: 'Position hinzufügen' }).click();
+  const second = w.locator('#items li').nth(1);
+  await second.getByLabel('Bezeichnung').fill('Motoröl 5W-30');
+  await second.getByLabel('Menge').fill('4,5');
+  await second.getByLabel('Einheit').selectOption('LTR');
+  await second.getByLabel('Einzelpreis netto').fill('12,90');
+  assert.match(await w.locator('#sums').textContent(), /Netto257,05 €Umsatzsteuer 19 %48,84 €Rechnungsbetrag305,89 €/);
+  assert.deepEqual([await w.locator('.f em').count(), await w.locator('#missing').textContent()], [0, ''], 'ausgefüllte Felder sind nicht mehr rot');
+  await w.screenshot({ path: 'shots/schreiben-voll.png', fullPage: true });
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await w.getByRole('heading', { name: 'Rechnung 2026-041 ist fertig' }).waitFor();
+  await w.locator('#done canvas').waitFor();
+  await w.waitForTimeout(500);
+  await w.locator('#done').screenshot({ path: 'shots/schreiben-fertig.png' });
+  const take = async (name) => { const [d] = await Promise.all([w.waitForEvent('download'), w.getByRole('button', { name }).click()]); return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) }; };
+  const mine = await take('PDF mit Rechnungsdaten speichern');
+  assert.equal(mine.name, '2026-041.pdf');
+  fs.writeFileSync('shots/pdf/aus-dem-browser.pdf', mine.bytes);
+  await w.getByLabel('Eine Behörde').check();
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  assert.match(await w.locator('#e-buyer-ref').textContent(), /Leitweg-ID/);
+  await fill({ 'buyer.ref': '04011000-12345-04' });
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await w.getByText('Die Prüfziffer der Leitweg-ID passt nicht').waitFor();
+  await fill({ 'buyer.ref': '04011000-12345-03' });
+  await w.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await w.getByText('XRechnung 3.0.').waitFor();
+  const xr = await take('XRechnung speichern');
+  assert.equal(xr.name, '2026-041.xml');
+  // neu laden: Firma bleibt, Vorlage füllt den Rest
+  await w.reload();
+  assert.equal(await w.locator('[name="seller.name"]').inputValue(), 'Werkstatt Kolbe & Tochter');
+  assert.equal(await w.locator('[name="buyer.name"]').inputValue(), '');
+  await w.locator('#template').setInputFiles({ name: 'alt.pdf', mimeType: 'application/pdf', buffer: mine.bytes });
+  await w.getByText('Übernommen.').waitFor();
+  assert.deepEqual(await w.evaluate(() => ['number', 'buyer.name', 'seller.phone', 'from'].map((n) => document.querySelector(`[name="${n}"]`).value)), ['2026-042', 'Teilehandel Brandt GmbH', '+49 1234 000000', '']);
+  assert.match(await w.locator('#sums').textContent(), /Rechnungsbetrag305,89 €/);
+  await w.getByLabel('Meine Firma in diesem Browser merken').uncheck();
+  assert.equal(await w.evaluate(() => localStorage.length), 0);
+  await w.locator('#template').setInputFiles({ name: 'leer.pdf', mimeType: 'application/pdf', buffer: plainPdf });
+  await w.getByText('keine Rechnungsdaten').waitFor();
+  // selbst geschriebene Dateien müssen auch auf der Prüfseite bestehen
+  const back = await visit(1200, 800);
+  const own = fs.readdirSync('shots/pdf').filter((f) => f.endsWith('.pdf')).map((f) => ({ name: f, mimeType: 'application/pdf', buffer: fs.readFileSync(`shots/pdf/${f}`) }));
+  await back.locator('#files').setInputFiles([...own, { name: xr.name, mimeType: 'text/xml', buffer: xr.bytes }]);
+  await back.waitForFunction((n) => document.querySelectorAll('.book tbody tr').length === n && !document.body.classList.contains('busy'), own.length + 1);
+  for (const [i, { name }] of own.entries()) {
+    await back.locator(`[data-show="${i}"]`).click();
+    await back.locator('.sheet canvas').first().waitFor();
+    await back.waitForTimeout(250);
+    // dieselbe Nummer in mehreren Testdateien ist Absicht
+    const found = (await back.locator('.verdict li').allTextContents()).filter((x) => !/liegt schon vor|Steuerschuld geht auf Sie über/.test(x));
+    assert.deepEqual(found, [], name);
+    await back.locator('.sheet').screenshot({ path: `shots/pdf/${name.replace('.pdf', '.png')}` });
+  }
+  assert.deepEqual(outside, []);
+  console.log(`✓ Schreiben: Lücken, Summen, ZUGFeRD, XRechnung, Vorlage; ${own.length} eigene PDFs bestehen die Prüfung`);
+
+  // ---------- Nachschlagen und Fristen ----------
+  const l = await visit(1200, 800, { bypassCSP: false }, 'fehler/');
+  await l.getByLabel('Nummer oder Stichwort').fill('steuernummer');
+  assert.ok((await l.locator('.rules li:visible').count()) < 20);
+  await l.getByLabel('Nummer oder Stichwort').fill('br-de-15');
+  await l.getByRole('link', { name: 'BR-DE-15', exact: true }).click();
+  await l.getByRole('heading', { name: 'BR-DE-15' }).waitFor();
+  const q = await visit(1200, 800, { bypassCSP: false }, 'ab-2027/');
+  await q.getByLabel('Auch an Firmen').check();
+  await q.getByLabel('Nein').check();
+  await q.getByLabel('Höchstens 800.000').check();
+  await q.getByRole('heading', { name: 'Ab 1. Januar 2028.' }).waitFor();
+  await q.getByLabel('Ja', { exact: true }).check();
+  await q.getByRole('heading', { name: 'Gar nicht, solange' }).waitFor();
+  // jeder interne Verweis muss ankommen
+  const dead = new Set();
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : e.name.endsWith('.html') ? [`${d}/${e.name}`] : []));
+  for (const file of walk('dist')) for (const [, href] of fs.readFileSync(file, 'utf8').matchAll(/(?:href|src)="([^"#]+)"/g)) {
+    if (/^(https?|mailto):/.test(href)) continue;
+    const to = href.startsWith('/') ? path.join('dist', href) : path.join(path.dirname(file), href);
+    if (!fs.existsSync(/[\\/]$/.test(to) || href === '..' ? path.join(to, 'index.html') : to)) dead.add(`${file} → ${href}`);
+  }
+  assert.deepEqual([...dead], [], 'tote Verweise');
+  for (const [at, name] of [['schreiben/', 'schreiben'], ['fehler/', 'lexikon'], ['fehler/br-de-15/', 'fehlerseite'], ['ab-2027/', 'fristen'], ['datenschutz/', 'datenschutz'], ['lizenzen/', 'lizenzen']])
+    for (const [size, o] of [[[1280, 900], {}], [[360, 740], { isMobile: true, hasTouch: true }]]) { const v = await visit(...size, o, at); await look(v, `${name}-${size[0]}`); await v.context().close(); }
+  console.log('✓ Fehlerlexikon, Fristen, alle internen Verweise');
 
   const c = await visit(1200, 800);
   await look(c, 'pruef-start');

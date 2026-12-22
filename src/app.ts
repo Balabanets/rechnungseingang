@@ -1,10 +1,9 @@
-import qrcode from 'qrcode-generator';
-import { cents, check, compare, day, ibanOk, mismatches, money, profile, spaced, typeName, withOfficial, type Finding, type Pair } from './check.ts';
-import type { Inspection } from './inspect.ts';
+import { cents, check, compare, day, ibanOk, mismatches, money, profile, relax, spaced, typeName, withOfficial, type Finding, type Pair } from './check.ts';
+import { official, RAN } from './client.ts';
+import { giro } from './giro.ts';
 import { DUTIES, meaning } from './meaning.ts';
-import { decode, openPdf, type Pdf } from './pdf.ts';
-import { NotAnInvoice, readXml, type Invoice } from './read.ts';
-import type { Answer } from './worker.ts';
+import { openPdf, type Pdf } from './pdf.ts';
+import { decode, NotAnInvoice, readXml, type Invoice } from './read.ts';
 
 type Entry = { file: string; invoice: Invoice | null; pdf: Pdf | null; pairs: Pair[]; findings: Finding[]; ran: string[]; quiet: number };
 const entries: Entry[] = [];
@@ -17,33 +16,6 @@ const state = (e: Entry) => (has(e, 'error') ? 'bad' : has(e, 'format') ? 'none'
 const VERDICT = { bad: 'Erst klären, dann bezahlen', none: 'Keine E-Rechnung', look: 'Kurz ansehen, dann buchen', good: 'In Ordnung' };
 const qty = (s: string) => (Number.isFinite(Number(s)) ? Number(s).toLocaleString('de-DE') : s);
 const UNITS: Record<string, string> = { H87: 'Stk.', C62: 'Stk.', EA: 'Stk.', SET: 'Satz', LTR: 'l', KGM: 'kg', HUR: 'Std.', MTR: 'm', MTK: 'm²', DAY: 'Tage', LS: 'pausch.' };
-
-/** Die amtliche Prüfung läuft in einem eigenen Prozess des Browsers, damit die Seite bedienbar bleibt */
-let worker: Promise<Worker> | undefined;
-const waiting = new Map<number, (a: Answer) => void>();
-const start = () => new Promise<Worker>((ok, no) => {
-  const w = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
-  w.onmessage = ({ data }: MessageEvent<Answer>) => {
-    if (!data.id) return ok(w);
-    waiting.get(data.id)?.(data);
-    waiting.delete(data.id);
-  };
-  w.onerror = (e) => {
-    no(new Error(e.message));
-    for (const [id, done] of waiting) done({ id, error: e.message });
-    waiting.clear();
-    worker = undefined;
-  };
-});
-let last = 0;
-async function official(xml: string): Promise<Inspection> {
-  const w = await (worker ??= start());
-  const id = ++last;
-  return new Promise((ok, no) => {
-    waiting.set(id, (a) => (a.result ? ok(a.result) : no(new Error(a.error))));
-    w.postMessage({ id, xml });
-  });
-}
 
 /** Eine Datei wird immer zu einem Eintrag, auch wenn sie keine Rechnung ist: dann steht dort, warum */
 async function read(file: string, bytes: Uint8Array): Promise<Entry> {
@@ -69,6 +41,7 @@ async function read(file: string, bytes: Uint8Array): Promise<Entry> {
       console.warn(x);
       e.findings.push({ level: 'hint', rule: 'Amtliche Regeln', text: 'Die Prüfung nach den amtlichen Regeln ließ sich nicht starten. Pflichtangaben und Summen sind trotzdem geprüft.' });
     }
+    e.findings = relax(e.findings, v);
     if (e.pdf) {
       if (e.pdf.text.replace(/\s/g, '').length < 40) e.findings.push({ level: 'hint', rule: 'PDF und Daten', text: 'Das PDF ist nur ein Bild ohne Text. Bitte vergleichen Sie Betrag und IBAN selbst.' });
       else e.findings.push(...mismatches((e.pairs = compare(v, e.pdf.text))));
@@ -84,11 +57,10 @@ async function read(file: string, bytes: Uint8Array): Promise<Entry> {
   return e;
 }
 
-/** Zeichenfolge für den Zahlcode, den Banking-Apps lesen (GiroCode, EPC069-12) */
-function giro(v: Invoice) {
-  const n = cents(v.sum.due);
-  if (v.currency !== 'EUR' || !(n > 0) || !ibanOk(v.pay.iban)) return null;
-  return ['BCD', '002', '1', 'SCT', v.pay.bic, (v.pay.name || v.seller.name).slice(0, 70), v.pay.iban.replace(/\s/g, ''), `EUR${(n / 100).toFixed(2)}`, '', '', `${v.pay.ref || v.number}`.slice(0, 140)].join('\n');
+/** Zahlcode nur, wenn Betrag und IBAN stimmen */
+function code(v: Invoice) {
+  const amount = cents(v.sum.due);
+  return v.currency === 'EUR' && amount > 0 && ibanOk(v.pay.iban) ? giro({ name: v.pay.name || v.seller.name, iban: v.pay.iban, bic: v.pay.bic, amount, ref: v.pay.ref || v.number }) : null;
 }
 
 function letter(e: Entry) {
@@ -126,7 +98,6 @@ function tax(e: Entry) {
   if (has(e, 'error') || !e.findings.length) return '';
   return e.findings.some((f) => f.duty) ? 'Eine Pflichtangabe ist unklar. Bitte ansehen, ob sie im Text der Rechnung steht.' : 'Keine Pflichtangabe ist betroffen. Die Datei bleibt eine E-Rechnung, und an diesen Punkten hängt der Vorsteuerabzug nicht.';
 }
-const RAN: Record<string, string> = { Schema: 'amtliches Schema', 'EN 16931': 'EN 16931', XRechnung: 'XRechnung 3.0' };
 /** Für Regeln der Norm gibt es eine eigene Seite im Fehlerlexikon */
 const rule = (f: Finding) => (meaning(f.rule) ? `<a href="fehler/${f.rule.toLowerCase()}/">${esc(f.rule)}</a>` : esc(f.rule));
 
@@ -135,7 +106,7 @@ async function show(i: number) {
   const e = entries[i];
   const v = e.invoice;
   const kind = state(e);
-  const code = v && (kind === 'good' || kind === 'look') ? giro(v) : null;
+  const qr = v && (kind === 'good' || kind === 'look') ? code(v) : null;
   // Bei Verdacht auf Fälschung keine Nachricht: die Adresse in der Datei könnte dem Fälscher gehören
   const forged = e.pairs.some((p) => p.label === 'IBAN' && p.state === 'differs');
   const text = e.findings.some((f) => f.ask) && !forged ? letter(e) : '';
@@ -152,12 +123,8 @@ ${v || e.pdf ? `<div class="papers${e.pdf && v ? '' : ' single'}">
   ${e.pdf ? '<section aria-labelledby="sheet"><h2 id="sheet">Das sehen Sie im PDF</h2><div class="sheet"></div></section>' : ''}
   ${v ? `<section aria-labelledby="listing"><h2 id="listing">Das übernimmt Ihr Buchhaltungsprogramm</h2><div class="listing">${printout(e)}</div></section>` : ''}
 </div>` : ''}
-${code ? `<section class="pay"><div class="qr"></div><div><h2>Mit der Banking-App bezahlen</h2><p>Code in der App unter „Fotoüberweisung“ oder „QR-Code“ scannen. Empfänger, IBAN, Betrag und Verwendungszweck sind dann ausgefüllt. Vergleichen Sie die IBAN, bevor Sie freigeben.</p></div></section>` : ''}`;
-  if (code) {
-    qrcode.stringToBytes = (s: string) => [...new TextEncoder().encode(s)];
-    const qr = qrcode(0, 'M');
-    qr.addData(code, 'Byte');
-    qr.make();
+${qr ? `<section class="pay"><div class="qr"></div><div><h2>Mit der Banking-App bezahlen</h2><p>Code in der App unter „Fotoüberweisung“ oder „QR-Code“ scannen. Empfänger, IBAN, Betrag und Verwendungszweck sind dann ausgefüllt. Vergleichen Sie die IBAN, bevor Sie freigeben.</p></div></section>` : ''}`;
+  if (qr) {
     $('.qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
     const svg = $('.qr svg');
     svg.setAttribute('role', 'img');

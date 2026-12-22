@@ -76,7 +76,7 @@ export function check(v: Invoice, today = new Date().toISOString().slice(0, 10))
   const full = (x: Invoice['seller']) => x.street && x.zip && x.city;
   if (v.seller.name && !full(v.seller)) hint('§ 14 Abs. 4 Nr. 1 UStG', 'Die Anschrift des Lieferanten ist unvollständig.', 'Bitte tragen Sie Ihre vollständige Anschrift ein.');
   if (v.buyer.name && !full(v.buyer)) hint('§ 14 Abs. 4 Nr. 1 UStG', 'Ihre Anschrift ist unvollständig.', 'Bitte tragen Sie unsere vollständige Anschrift ein.');
-  if (!v.seller.vatId && !v.seller.taxNo) error('§ 14 Abs. 4 Nr. 2 UStG', 'Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt. Ohne sie ist der Vorsteuerabzug gefährdet.', 'In den Rechnungsdaten fehlt Ihre Steuernummer oder Umsatzsteuer-ID.');
+  if (!v.seller.vatId && !v.seller.taxNo) error('§ 14 Abs. 4 Nr. 2 UStG', 'Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt.', 'In den Rechnungsdaten fehlt Ihre Steuernummer oder Umsatzsteuer-ID.');
   else if (v.seller.vatId && !vatIdOk(v.seller.vatId)) error('BR-CO-09', `Die Umsatzsteuer-ID ${v.seller.vatId} kann nicht stimmen, die Prüfziffer passt nicht.`, `Ihre Umsatzsteuer-ID ${v.seller.vatId} ist ungültig.`);
   if (!v.delivery) hint('§ 14 Abs. 4 Nr. 6 UStG', 'Der Zeitpunkt der Lieferung oder Leistung fehlt in den Daten.', 'Bitte geben Sie das Liefer- oder Leistungsdatum an.');
 
@@ -155,6 +155,20 @@ export function withOfficial(own: Finding[], ins: Inspection, v: Invoice): { fin
   return { findings: [...own, ...out], quiet };
 }
 
+/** Bei kleinen Beträgen (§ 33 UStDV) und Kleinunternehmern (§ 34a UStDV) schreibt das Gesetz weniger vor */
+const LESS: [(v: Invoice) => boolean, string, number[]][] = [
+  [(v) => v.currency === 'EUR' && Math.abs(cents(v.sum.gross)) <= 25000, 'Bei Rechnungen bis 250 € ist das nicht vorgeschrieben (§ 33 UStDV).', [2, 4, 6]],
+  [(v) => v.vat.length > 0 && v.vat.every((t) => t.cat === 'E' && /§\s*19|kleinunternehmer/i.test(`${t.reason} ${v.notes.join(' ')}`)), 'Bei Kleinunternehmern ist das nicht vorgeschrieben (§ 34a UStDV).', [4, 6]],
+];
+/** Fehlt nur, was hier gar nicht vorgeschrieben ist, bleibt ein Hinweis übrig. Falsche Angaben bleiben Fehler. */
+export function relax(findings: Finding[], v: Invoice): Finding[] {
+  const rule = (duty?: number) => LESS.find(([applies, , duties]) => duty && duties.includes(duty) && applies(v));
+  return findings.map((f) => {
+    const hit = /fehlt/.test(f.text) ? rule(f.duty) : undefined;
+    return hit ? { ...f, level: f.level === 'error' ? 'hint' : f.level, text: `${f.text} ${hit[1]}`, duty: undefined } : f;
+  });
+}
+
 /** Vergleicht, was ein Mensch im PDF liest, mit dem, was das Buchhaltungsprogramm aus den Daten übernimmt */
 export type Pair = { label: string; data: string; pdf: string; state: 'same' | 'differs' | 'missing' };
 export function compare(v: Invoice, pdf: string): Pair[] {
@@ -164,13 +178,16 @@ export function compare(v: Invoice, pdf: string): Pair[] {
   /** Beträge, die im PDF kurz hinter einem der Wörter stehen */
   const near = (words: RegExp) => [...flat.matchAll(words)].map((w) => amounts.find((a) => a.at >= w.index && a.at - w.index < 60)).filter((x) => !!x);
   const out: Pair[] = [];
-  /** `strict`: Der Betrag muss hinter dem Wort stehen. Bei Netto und Steuer genügt, dass er vorkommt, dort steht oft erst die Grundlage. */
-  const amount = (label: string, value: string, words: RegExp, strict = false) => {
+  /** `strict`: Der Betrag muss hinter dem Wort stehen. Bei Netto und Steuer genügt, dass er vorkommt, dort steht oft erst die Grundlage.
+   *  `parts`: Bei mehreren Steuersätzen nennt das PDF oft nur die einzelnen Beträge. */
+  const amount = (label: string, value: string, words: RegExp, strict = false, parts: number[] = []) => {
     if (!value) return;
     const n = cents(value);
     const hits = near(words);
-    const found = strict && hits.length ? hits.some((a) => a.n === n) : amounts.some((a) => a.n === n);
+    const found = strict && hits.length ? hits.some((a) => a.n === n) : amounts.some((a) => a.n === n) || (parts.length > 1 && parts.every((p) => amounts.some((a) => a.n === p)));
     const other = hits.at(-1);
+    // Steuerfreie Rechnungen drucken oft keine Zeile mit 0,00
+    if (!n && !found) return void (other && out.push({ label, data: money(n, v.currency), pdf: '', state: 'missing' }));
     out.push({ label, data: money(n, v.currency), pdf: found ? money(n, v.currency) : other ? money(other.n, v.currency) : '', state: found ? 'same' : other ? 'differs' : 'missing' });
   };
   const word = (label: string, value: string, found: boolean, other = '') => {
@@ -183,7 +200,7 @@ export function compare(v: Invoice, pdf: string): Pair[] {
   const forms = [`${d}.${m}.${y}`, `${Number(d)}.${Number(m)}.${y}`, `${d}.${m}.${y?.slice(2)}`, `${Number(d)}.${months[Number(m) - 1]}${y}`, `${d}.${months[Number(m) - 1]}${y}`, v.date].map((x) => x.toUpperCase());
   word('Rechnungsdatum', day(v.date), forms.some((x) => tight.includes(x)), flat.match(/Rechnungsdatum\s*:?\s*(\d{1,2}\.\d{1,2}\.\d{2,4})/i)?.[1]);
   amount('Netto', v.sum.net, /netto|zwischensumme/gi);
-  amount('Umsatzsteuer', v.sum.tax, /umsatzsteuer(?!-)|mwst|ust\.?(?=\s*\d)/gi);
+  amount('Umsatzsteuer', v.sum.tax, /umsatzsteuer(?!-)|mwst|ust\.?(?=\s*\d)/gi, false, v.vat.map((t) => cents(t.amount)).filter(Boolean));
   amount('Brutto', v.sum.gross, /brutto|gesamtbetrag|rechnungsbetrag|endbetrag/gi, true);
   if (cents(v.sum.due) !== cents(v.sum.gross)) amount('Zahlbetrag', v.sum.due, /zahlbetrag|zu zahlen/gi, true);
   const iban = v.pay.iban.replace(/\s/g, '').toUpperCase();
