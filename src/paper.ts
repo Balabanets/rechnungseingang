@@ -16,7 +16,7 @@ export async function paper(d: Draft, xml: string, fonts: Fonts, now = new Date(
   const t = totals(d);
   const { seller: s, buyer: b } = d;
   const iban = spaced(s.iban.replace(/\s/g, '').toUpperCase());
-  const foot = [[s.name, s.street, `${s.zip} ${s.city}`], [s.taxNo && `Steuernummer ${s.taxNo}`, s.vatId && `USt-IdNr. ${s.vatId.replace(/\s/g, '').toUpperCase()}`, `IBAN ${iban}`], [s.person, s.phone, s.mail]].map((c) => c.map((x) => x.trim()).filter(Boolean));
+  const foot = [[s.name, s.street, `${s.zip} ${s.city}`], [s.taxNo && `Steuernummer ${s.taxNo}`, s.vatId && `USt-IdNr. ${s.vatId.replace(/\s/g, '').toUpperCase()}`, `IBAN ${iban}`, s.holder && `Kontoinhaber ${s.holder}`], [s.person, s.phone, s.mail]].map((c) => c.map((x) => x.trim()).filter(Boolean));
   const p = await Sheet.open(fonts, (p) => {
     p.line(765);
     foot.forEach((col, i) => col.forEach((r, n) => p.put(p.wrap(r, 150, { size: 8 })[0], LEFT + i * 165, 779 + n * 11, { size: 8, soft: true })));
@@ -85,13 +85,14 @@ export async function paper(d: Draft, xml: string, fonts: Fonts, now = new Date(
   if (t.due < 0n) { p.room(13); p.put(`Wir erstatten Ihnen ${euro(-t.due)}.`, LEFT, p.y, { b: true }); }
   if (t.due > 0n) {
     p.room(100);
-    const qr = giro({ name: s.name, iban: s.iban, amount: Number(t.due), ref: d.number });
+    const payee = s.holder.trim() || s.name;
+    const qr = giro({ name: payee, iban: s.iban, amount: Number(t.due), ref: d.number });
     const n = qr.getModuleCount();
     const cell = 82 / n;
     for (let row = 0; row < n; row++) for (let c = 0; c < n; c++) if (qr.isDark(row, c)) p.dot(LEFT + c * cell, p.y - 8 + row * cell, cell);
     p.y += 8;
     p.block([`Bitte überweisen Sie ${euro(t.due)} bis ${day(d.due)}.`], LEFT + 100, { b: true }, 14);
-    p.block([`IBAN ${iban}`, `Empfänger ${p.wrap(s.name, 280)[0]}`, `Verwendungszweck ${d.number}`], LEFT + 100, {}, 14);
+    p.block([`IBAN ${iban}`, `Empfänger ${p.wrap(payee, 280)[0]}`, `Verwendungszweck ${d.number}`], LEFT + 100, {}, 14);
     p.block(['Oder den Code mit der Banking-App scannen.'], LEFT + 100, { soft: true }, 14);
   }
   p.each((n, of) => { if (of > 1) p.put(`${d.number}, Seite ${n} von ${of}`, RIGHT, 40, { size: 8, right: true, soft: true }); });

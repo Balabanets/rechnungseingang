@@ -3,7 +3,7 @@ export const HOST = 'https://rechnung.balabanets.uk';
 export const STAND = '22. Dezember 2026';
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const NAV: [string, string][] = [['', 'Prüfen'], ['schreiben/', 'Schreiben'], ['fehler/', 'Fehler nachschlagen'], ['ab-2027/', 'Was ab 2027 gilt']];
-const MORE: [string, string][] = [['xrechnung-oeffnen/', 'XRechnung öffnen'], ['handwerk/', 'E-Rechnung im Handwerk'], ['leitweg-id/', 'Leitweg-ID prüfen']];
+const MORE: [string, string][] = [['xrechnung-oeffnen/', 'XRechnung öffnen'], ['handwerk/', 'E-Rechnung im Handwerk'], ['leitweg-id/', 'Leitweg-ID prüfen'], ['gefaelschte-rechnung/', 'Gefälschte Rechnung erkennen']];
 const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'";
 
 export type Page = { path: string; title: string; description: string; body: string; script?: string; data?: object; hidden?: boolean };

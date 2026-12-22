@@ -132,6 +132,9 @@ try {
   await w.screenshot({ path: 'shots/schreiben-leer.png', fullPage: true });
   const fill = async (o) => { for (const [k, v] of Object.entries(o)) await w.locator(`[name="${k}"]`).fill(v); };
   await fill({ 'seller.name': 'Werkstatt Kolbe & Tochter', 'seller.street': 'Beispielweg 27', 'seller.zip': '12345', 'seller.city': 'Musterstadt', 'seller.taxNo': '123/4567/8901', 'seller.vatId': vatId('99554433'), 'seller.iban': iban('4711001234').replace(/(.{4})/g, '$1 '), 'seller.person': 'Jana Kolbe', 'seller.phone': '+49 1234 000000', 'seller.mail': 'rechnung@werkstatt-kolbe.example', 'buyer.name': 'Teilehandel Brandt GmbH', 'buyer.street': 'Musterring 8', 'buyer.zip': '12345', 'buyer.city': 'Musterstadt', number: '2026-041', from: '2026-12-18', note: 'Vielen Dank für Ihren Auftrag.' });
+  await w.getByRole('button', { name: 'Satz gegen gefälschte Rechnungen einfügen' }).click();
+  assert.match(await w.locator('[name="note"]').inputValue(), /^Vielen Dank für Ihren Auftrag\.\nEine neue Bankverbindung teilen wir nie per E-Mail mit\./);
+  await w.getByLabel('Kontoinhaber, falls er anders heißt').fill('Jana Kolbe');
   await w.getByLabel('Meine Firma in diesem Browser merken').check();
   await w.getByLabel('Bezeichnung').fill('Inspektion mit Ölwechsel');
   await w.getByLabel('Einzelpreis netto').fill('199');
@@ -170,7 +173,7 @@ try {
   assert.equal(await w.locator('[name="buyer.name"]').inputValue(), '');
   await w.locator('#template').setInputFiles({ name: 'alt.pdf', mimeType: 'application/pdf', buffer: mine.bytes });
   await w.getByText('Übernommen.').waitFor();
-  assert.deepEqual(await w.evaluate(() => ['number', 'buyer.name', 'seller.phone', 'from'].map((n) => document.querySelector(`[name="${n}"]`).value)), ['2026-042', 'Teilehandel Brandt GmbH', '+49 1234 000000', '']);
+  assert.deepEqual(await w.evaluate(() => ['number', 'buyer.name', 'seller.phone', 'seller.holder', 'from'].map((n) => document.querySelector(`[name="${n}"]`).value)), ['2026-042', 'Teilehandel Brandt GmbH', '+49 1234 000000', 'Jana Kolbe', '']);
   assert.match(await w.locator('#sums').textContent(), /Rechnungsbetrag305,89 €/);
   // Abschlagsrechnung schreiben, daraus die Schlussrechnung
   await w.locator('[name="kind"]').selectOption('part');
@@ -275,7 +278,7 @@ try {
     if (!fs.existsSync(/[\\/]$/.test(to) || href === '..' ? path.join(to, 'index.html') : to)) dead.add(`${file} → ${href}`);
   }
   assert.deepEqual([...dead], [], 'tote Verweise');
-  for (const [at, name] of [['schreiben/', 'schreiben'], ['fehler/', 'lexikon'], ['fehler/br-de-15/', 'fehlerseite'], ['ab-2027/', 'fristen'], ['handwerk/', 'handwerk'], ['xrechnung-oeffnen/', 'oeffnen'], ['leitweg-id/', 'leitweg'], ['datenschutz/', 'datenschutz'], ['lizenzen/', 'lizenzen']])
+  for (const [at, name] of [['schreiben/', 'schreiben'], ['fehler/', 'lexikon'], ['fehler/br-de-15/', 'fehlerseite'], ['ab-2027/', 'fristen'], ['handwerk/', 'handwerk'], ['xrechnung-oeffnen/', 'oeffnen'], ['leitweg-id/', 'leitweg'], ['gefaelschte-rechnung/', 'faelschung'], ['datenschutz/', 'datenschutz'], ['lizenzen/', 'lizenzen']])
     for (const [size, o] of [[[1280, 900], {}], [[360, 740], { isMobile: true, hasTouch: true }]]) { const v = await visit(...size, o, at); await look(v, `${name}-${size[0]}`); await v.context().close(); }
   console.log('✓ Fehlerlexikon, Fristen, alle internen Verweise');
 

@@ -222,6 +222,7 @@ function show(i: number) {
 <section class="verdict ${result}" aria-labelledby="verdict">
   <div><h2 id="verdict" tabindex="-1">${t(VERDICT[result])}</h2><p>${v ? `${esc(v.seller.name || t('Unbekannter Lieferant'))}, ${esc(v.number)}, <b>${esc(money(v.sum.due || v.sum.gross, v.currency))}</b>${v.due ? `, ${esc(t('fällig am {date}', { date: day(v.due) }))}` : ''}` : esc(e.file)}</p></div>
   ${e.findings.length ? `<ul>${e.findings.map((f) => `<li class="${f.level}"><p>${esc(f.here ?? f.text)}</p><small>${rule(f)}</small>${f.act ? `<p class="below"><button type="button" class="btn quiet" data-sure="${f.act}">${t('Ich habe angerufen, das stimmt')}</button></p>` : ''}</li>`).join('')}</ul>` : `<p class="fine">${t(e.pdf ? 'Alle Pflichtangaben sind da, die Summen stimmen, PDF und Daten sagen dasselbe.' : 'Alle Pflichtangaben sind da, die Summen stimmen.')}</p>`}
+  ${forged(e) ? `<p><a href="${HERE}gefaelschte-rechnung/">${t('So gehen Sie bei einer falschen IBAN vor')}</a></p>` : ''}
   ${e.bank ? `<p class="bank">${esc(e.bank.here)}</p>` : ''}
   ${note ? `<p class="tax">${esc(note.here)}</p>` : ''}
   ${facts ? `<p class="small">${esc(facts)}</p>` : ''}

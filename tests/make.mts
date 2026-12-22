@@ -11,7 +11,7 @@ const data: Record<string, unknown> = { levels: levels(), 'schema-cii': schemas(
 const load = async <T,>(name: string) => (data[name] ??= compile(`${name}.sch`)) as T;
 export const draft: Draft = {
   format: 'zugferd', mode: 'normal', kind: 'invoice', ist: false, works: false, order: '', contract: '', paid: [], files: [], number: '2026-041', date: '2026-12-22', from: '2026-12-18', to: '', due: '2027-01-05', note: 'Vielen Dank für Ihren Auftrag.\nEs gelten unsere Bedingungen <AGB> & „Anlage“.', discount: '', prepaid: '', fixes: '', fixesDate: '',
-  seller: { name: 'Werkstatt Kolbe & Tochter', street: 'Beispielweg 27', zip: '12345', city: 'Musterstadt', taxNo: '123/4567/8901', vatId: vatId('99554433'), person: 'Jana Kolbe', phone: '+49 1234 000000', mail: 'rechnung@werkstatt-kolbe.example', iban: iban('4711001234').replace(/(.{4})/g, '$1 ') },
+  seller: { name: 'Werkstatt Kolbe & Tochter', street: 'Beispielweg 27', zip: '12345', city: 'Musterstadt', taxNo: '123/4567/8901', vatId: vatId('99554433'), person: 'Jana Kolbe', phone: '+49 1234 000000', mail: 'rechnung@werkstatt-kolbe.example', iban: iban('4711001234').replace(/(.{4})/g, '$1 '), holder: '' },
   buyer: { name: 'Teilehandel Brandt GmbH', street: 'Musterring 8', zip: '12345', city: 'Musterstadt', vatId: '', mail: 'einkauf@teilehandel-brandt.example', ref: 'B-7781' },
   items: [{ name: 'Inspektion mit Ölwechsel', qty: '1', unit: 'LS', price: '199,00', rate: '19' }, { name: 'Motoröl 5W-30', qty: '4,5', unit: 'LTR', price: '12,955', rate: '19' }, { name: 'Bordbuch, gedruckt', qty: '3', unit: 'H87', price: '8,33', rate: '7' }],
 };
@@ -25,7 +25,7 @@ const cases: Record<string, Draft> = {
   'Schlussrechnung § 13b': gate({ kind: 'final', mode: 'reverse', paid, buyer: { ...draft.buyer, vatId: vatId('99776655') } }),
   'Zeitraum als XRechnung': { ...draft, format: 'xrechnung', to: '2026-12-21' },
 
-  gewöhnlich: draft, XRechnung: { ...draft, format: 'xrechnung', buyer: { ...draft.buyer, ref: '04011000-12345-03', mail: '' } }, 'mit Rabatt und Anzahlung': { ...draft, discount: '7,5', prepaid: '100' },
+  gewöhnlich: draft, 'anderer Kontoinhaber': { ...draft, seller: { ...draft.seller, holder: 'Jana Kolbe' } }, XRechnung: { ...draft, format: 'xrechnung', buyer: { ...draft.buyer, ref: '04011000-12345-03', mail: '' } }, 'mit Rabatt und Anzahlung': { ...draft, discount: '7,5', prepaid: '100' },
   Zeitraum: { ...draft, to: '2026-12-21' }, Kleinunternehmer: { ...draft, mode: 'small', seller: { ...draft.seller, vatId: '', person: '', phone: '', mail: '' } }, 'nur Umsatzsteuer-ID': { ...draft, seller: { ...draft.seller, taxNo: '' } },
   '§ 13b': { ...draft, mode: 'reverse', buyer: { ...draft.buyer, vatId: vatId('99776655') } }, '§ 13b als XRechnung': { ...draft, format: 'xrechnung', mode: 'reverse', discount: '10', buyer: { ...draft.buyer, vatId: vatId('99776655') } }, Photovoltaik: { ...draft, items: [{ name: 'Solarmodul', qty: '12', unit: 'H87', price: '1.149,00', rate: '0' }] },
   'drei Steuersätze': { ...draft, discount: '3,33', items: [...draft.items, { name: 'Balkonkraftwerk', qty: '1', unit: 'SET', price: '399', rate: '0' }] }, Berichtigung: { ...draft, kind: 'fix', fixes: '2026-040', fixesDate: '2026-12-20', items: [{ ...draft.items[0], qty: '-1' }, { ...draft.items[0], price: '189' }] },
@@ -68,6 +68,7 @@ assert.deepEqual(['100', '1190', ''].map((prepaid) => remarks({ ...draft, discou
 assert.equal(remarks(last).files, 'Einzelheiten zur Leistung stehen in den eingebetteten Anlagen „Leistungsverzeichnis Los 1.pdf“ und „Aufmaß.csv“.');
 assert.match(cii(last), /<ram:TypeCode>916<\/ram:TypeCode><ram:Name>Aufmaß\.csv<\/ram:Name><ram:AttachmentBinaryObject mimeCode="text\/csv" filename="Aufmaß\.csv">MTsy</);
 assert.equal(totals(cases['Schlussrechnung § 13b']).due, 355000n);
+assert.deepEqual([draft, cases['anderer Kontoinhaber']].map((d) => cii(d).match(/<ram:AccountName>(.*?)</)![1]), ['Werkstatt Kolbe &amp; Tochter', 'Jana Kolbe']);
 assert.deepEqual([['part', 'zugferd'], ['part', 'xrechnung'], ['final', 'xrechnung'], ['invoice', 'xrechnung']].map(([kind, format]) => code({ ...draft, works: true, kind, format } as Draft)), ['326', '875', '877', '380']);
 assert.deepEqual(unknown({ ...draft, note: 'Grüße aus Łódź, Київ, İzmir 👍 漢' }, fonts.regular), ['👍', '漢']);
 console.log(`✓ Schreiben: ${Object.keys(cases).length} Rechnungen bestehen Schema, EN 16931 und XRechnung ohne jeden Hinweis`);

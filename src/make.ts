@@ -10,7 +10,7 @@ export type Draft = {
   format: 'zugferd' | 'xrechnung';
   /** Umsatzsteuer: gewöhnlich, Kleinunternehmer nach § 19 oder Steuerschuldnerschaft des Kunden nach § 13b */
   mode: 'normal' | 'small' | 'reverse';
-  seller: { name: string; street: string; zip: string; city: string; taxNo: string; vatId: string; person: string; phone: string; mail: string; iban: string };
+  seller: { name: string; street: string; zip: string; city: string; taxNo: string; vatId: string; person: string; phone: string; mail: string; iban: string; /** Kontoinhaber, wenn er anders heißt als die Firma */ holder: string };
   buyer: { name: string; street: string; zip: string; city: string; vatId: string; mail: string; ref: string };
   /** Versteuerung nach vereinnahmten Entgelten, ab 2028 Pflichtangabe nach § 14 Abs. 4 Nr. 6a UStG */
   ist: boolean;
@@ -190,7 +190,7 @@ ${el('BuyerOrderReferencedDocument', el('IssuerAssignedID', x(d.order)))}${el('C
 ${d.files.map((f, n) => el('AdditionalReferencedDocument', el('IssuerAssignedID', `Anlage ${n + 1}`) + el('TypeCode', '916') + el('Name', x(f.name)) + el('AttachmentBinaryObject', base64(f.bytes), ` mimeCode="${mime(f.name)}" filename="${x(f.name)}"`))).join('\n')}`)}
 <ram:ApplicableHeaderTradeDelivery>${period ? '' : el('ActualDeliverySupplyChainEvent', el('OccurrenceDateTime', when(d.from)))}</ram:ApplicableHeaderTradeDelivery>
 ${el('ApplicableHeaderTradeSettlement', `${el('PaymentReference', x(d.number))}${el('InvoiceCurrencyCode', 'EUR')}
-${el('SpecifiedTradeSettlementPaymentMeans', el('TypeCode', '58') + el('PayeePartyCreditorFinancialAccount', el('IBANID', bare(s.iban)) + el('AccountName', x(s.name))))}
+${el('SpecifiedTradeSettlementPaymentMeans', el('TypeCode', '58') + el('PayeePartyCreditorFinancialAccount', el('IBANID', bare(s.iban)) + el('AccountName', x(s.holder.trim() || s.name))))}
 ${t.rates.map((r) => el('ApplicableTradeTax', el('CalculatedAmount', two(r.tax)) + el('TypeCode', 'VAT') + el('ExemptionReason', x(r.reason)) + el('BasisAmount', two(r.base)) + el('CategoryCode', r.cat) + el('ExemptionReasonCode', r.cat === 'AE' ? 'VATEX-EU-AE' : '') + el('DueDateTypeCode', remarks(d).ist ? '72' : '') + el('RateApplicablePercent', r.rate))).join('\n')}
 ${period ? el('BillingSpecifiedPeriod', el('StartDateTime', when(d.from)) + el('EndDateTime', when(d.to))) : ''}
 ${t.rates.filter((r) => r.discount).map((r) => el('SpecifiedTradeAllowanceCharge', '<ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator>' + el('CalculationPercent', plain(t.percent)) + el('BasisAmount', two(r.lines)) + el('ActualAmount', two(r.discount)) + el('ReasonCode', '95') + el('Reason', 'Rabatt') + el('CategoryTradeTax', el('TypeCode', 'VAT') + category(r)))).join('\n')}

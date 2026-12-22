@@ -15,6 +15,7 @@ const paid = $('#paid');
 let files: Attachment[] = [];
 const done = $('#done');
 const KEEP = 'rechnung-firma';
+const GUARD = 'Eine neue Bankverbindung teilen wir nie per E-Mail mit. Weicht die IBAN ab, rufen Sie uns bitte vor dem Überweisen an.';
 /** PDF-Erzeugung und Vorschau sind groß und werden erst beim ersten Bedarf geladen */
 const heavy = () => import('./print.ts');
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -40,7 +41,7 @@ function draft(): Draft {
   const part = (who: string, keys: string[]) => Object.fromEntries(keys.map((k) => [k, get(`${who}.${k}`)]));
   return {
     format: get('format') as Draft['format'], mode: get('mode') as Draft['mode'], kind: get('kind') as Draft['kind'], ist: (field('ist') as HTMLInputElement).checked, works: (field('works') as HTMLInputElement).checked, order: get('order'), contract: get('contract'), files, paid: get('kind') === 'final' ? (cells(paid) as Paid[]) : [],
-    seller: part('seller', ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail', 'iban']) as Draft['seller'], buyer: part('buyer', ['name', 'street', 'zip', 'city', 'vatId', 'mail', 'ref']) as Draft['buyer'],
+    seller: part('seller', ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail', 'iban', 'holder']) as Draft['seller'], buyer: part('buyer', ['name', 'street', 'zip', 'city', 'vatId', 'mail', 'ref']) as Draft['buyer'],
     ...(Object.fromEntries(['number', 'date', 'from', 'to', 'due', 'note', 'discount', 'prepaid', 'fixes', 'fixesDate'].map((k) => [k, get(k)])) as Pick<Draft, 'number' | 'date' | 'from' | 'to' | 'due' | 'note' | 'discount' | 'prepaid' | 'fixes' | 'fixesDate'>),
     items: cells(list) as Draft['items'],
   };
@@ -127,6 +128,7 @@ ${xr && routing(d.buyer.ref) && !routingOk(d.buyer.ref) ? '<p class="tax">Die Pr
   }
 }
 
+const account = (v: Invoice) => { set('seller.iban', v.pay.iban); set('seller.holder', v.pay.name === v.seller.name ? '' : v.pay.name); };
 /** Eine frühere Rechnung füllt das Formular: Kunde und Positionen bleiben, Nummer und Daten rücken weiter */
 function template(v: Invoice) {
   const cats = new Set(v.vat.map((r) => r.cat));
@@ -138,7 +140,7 @@ function template(v: Invoice) {
   attached();
   paid.replaceChildren();
   for (const [who, p] of [['seller', v.seller], ['buyer', v.buyer]] as const) for (const k of ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail'] as const) set(`${who}.${k}`, p[k] || (who === 'seller' ? get(`seller.${k}`) : ''));
-  set('seller.iban', v.pay.iban);
+  account(v);
   set('buyer.ref', v.buyerRef);
   set('order', v.order);
   set('contract', v.more.find(([k]) => k === 'Vertrag')?.[1] ?? '');
@@ -179,7 +181,7 @@ $('#paid-files').addEventListener('change', async (e) => {
   // Kunde und Firma stehen schon in den Abschlägen
   const last = found.at(-1);
   if (last) for (const who of ['seller', 'buyer'] as const) if (!get(`${who}.name`)) for (const k of ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail'] as const) set(`${who}.${k}`, last[who][k]);
-  if (last && !get('seller.iban')) set('seller.iban', last.pay.iban);
+  if (last && !get('seller.iban')) account(last);
   if (last && !get('buyer.ref')) set('buyer.ref', last.buyerRef);
   $('#from-paid').textContent = bad.length ? `Ohne Rechnungsdaten: ${bad.join(', ')}. Bitte von Hand eintragen.` : 'Übernommen.';
   live();
@@ -241,6 +243,11 @@ form.addEventListener('input', (e) => {
     if (!tax.dataset.own) tax.value = net === null ? '' : euro((net * 19n + 5000n) / 10_000n).replace(/\s€$/, '');
   }
   live();
+});
+$('#guard').addEventListener('click', () => {
+  const note = field('note') as HTMLInputElement;
+  if (!note.value.includes(GUARD)) note.value = [note.value.trim(), GUARD].filter(Boolean).join('\n');
+  note.focus();
 });
 $('#add').addEventListener('click', () => { addRow().querySelector('textarea')!.focus(); live(); });
 $('#add-paid').addEventListener('click', () => { addPaid().querySelector('input')!.focus(); live(); });

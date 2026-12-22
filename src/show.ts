@@ -37,7 +37,7 @@ export function rows(v: Invoice) {
       ...(v.vat.length > 1 ? v.vat.map((t): Row => [`davon ${qty(t.rate) || 0} %`, `${m(t.amount)} auf ${m(t.base)}${t.reason ? `, ${t.reason}` : ''}`]) : []),
       ['Umsatzsteuer', v.sum.tax ? `${m(v.sum.tax)}${v.vat.length === 1 && v.vat[0].rate ? ` (${qty(v.vat[0].rate)} %${v.vat[0].reason ? `, ${v.vat[0].reason}` : ''})` : ''}` : ''], ['Brutto', m(v.sum.gross)],
       ['Schon bezahlt', cents(v.sum.prepaid) ? m(v.sum.prepaid) : ''], ['Zahlbetrag', cents(v.sum.due) !== cents(v.sum.gross) ? m(v.sum.due) : ''],
-      ['IBAN', spaced(v.pay.iban)], ['Verwendungszweck', v.pay.ref], ...v.notes.map((n): Row => ['Hinweis', n]),
+      ['IBAN', spaced(v.pay.iban)], ['Kontoinhaber', v.pay.name === v.seller.name ? '' : v.pay.name], ['Verwendungszweck', v.pay.ref], ...v.notes.map((n): Row => ['Hinweis', n]),
     ]),
   };
 }
