@@ -1,6 +1,6 @@
 /** Liest die beiden zugelassenen Schreibweisen der europäischen Norm (CII und UBL) in ein gemeinsames Modell. */
 export type Party = { name: string; street: string; zip: string; city: string; country: string; vatId: string; taxNo: string; mail: string };
-export type Line = { id: string; name: string; note: string; qty: string; unit: string; price: string; base: string; net: string; cat: string; rate: string };
+export type Line = { id: string; name: string; note: string; qty: string; unit: string; price: string; base: string; net: string; cat: string; rate: string; counts: boolean };
 export type Vat = { cat: string; rate: string; base: string; amount: string; reason: string };
 export type Extra = { charge: boolean; amount: string; reason: string };
 export type Invoice = {
@@ -50,7 +50,8 @@ function cii(root: Element): Invoice {
   return {
     syntax: 'CII', profile: text(root, 'ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID'), type: text(doc, 'TypeCode'), number: text(doc, 'ID'),
     date: date(text(doc, 'IssueDateTime/DateTimeString')), due: date(text(settle, 'SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString')),
-    delivery: date(text(ship, 'ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString') || text(settle, 'BillingSpecifiedPeriod/EndDateTime/DateTimeString')),
+    delivery: date(text(ship, 'ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString') || text(settle, 'BillingSpecifiedPeriod/EndDateTime/DateTimeString')
+      || text(deal, 'IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/EndDateTime/DateTimeString')),
     currency, buyerRef: text(agree, 'BuyerReference'), order: text(agree, 'BuyerOrderReferencedDocument/IssuerAssignedID'),
     seller: party(one(agree, 'SellerTradeParty')), buyer: party(one(agree, 'BuyerTradeParty')),
     lines: all(deal, 'IncludedSupplyChainTradeLineItem').map((l) => {
@@ -59,6 +60,8 @@ function cii(root: Element): Invoice {
         id: text(l, 'AssociatedDocumentLineDocument/LineID'), name: text(product, 'Name'), note: text(product, 'Description'), qty: qty?.textContent?.trim() ?? '', unit: qty?.getAttribute('unitCode') ?? '',
         price: text(price, 'ChargeAmount'), base: text(price, 'BasisQuantity'), net: text(s, 'SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount'),
         cat: text(s, 'ApplicableTradeTax/CategoryCode'), rate: text(s, 'ApplicableTradeTax/RateApplicablePercent'),
+        // ZUGFeRD Extended kennt Zwischensummen und reine Hinweiszeilen, die nicht mitgezählt werden
+        counts: !['GROUP', 'INFORMATION'].includes(text(l, 'AssociatedDocumentLineDocument/LineStatusReasonCode')),
       };
     }),
     extras: all(settle, 'SpecifiedTradeAllowanceCharge').map(extra),
@@ -93,13 +96,13 @@ function ubl(root: Element): Invoice {
   const total = totals.find((t) => one(t, 'TaxAmount')?.getAttribute('currencyID') === currency) ?? totals[0];
   return {
     syntax: 'UBL', profile: text(root, 'CustomizationID'), type: text(root, credit ? 'CreditNoteTypeCode' : 'InvoiceTypeCode'), number: text(root, 'ID'), date: date(text(root, 'IssueDate')),
-    due: date(text(root, 'DueDate') || text(means, 'PaymentDueDate')), delivery: date(text(root, 'Delivery/ActualDeliveryDate') || text(root, 'InvoicePeriod/EndDate')), currency,
+    due: date(text(root, 'DueDate') || text(means, 'PaymentDueDate')), delivery: date(text(root, 'Delivery/ActualDeliveryDate') || text(root, 'InvoicePeriod/EndDate') || text(root, `${credit ? 'CreditNoteLine' : 'InvoiceLine'}/InvoicePeriod/EndDate`)), currency,
     buyerRef: text(root, 'BuyerReference'), order: text(root, 'OrderReference/ID'), seller: party(one(root, 'AccountingSupplierParty/Party')), buyer: party(one(root, 'AccountingCustomerParty/Party')),
     lines: all(root, credit ? 'CreditNoteLine' : 'InvoiceLine').map((l) => {
       const qty = one(l, credit ? 'CreditedQuantity' : 'InvoicedQuantity');
       return {
         id: text(l, 'ID'), name: text(l, 'Item/Name'), note: text(l, 'Item/Description'), qty: qty?.textContent?.trim() ?? '', unit: qty?.getAttribute('unitCode') ?? '', price: text(l, 'Price/PriceAmount'), base: text(l, 'Price/BaseQuantity'),
-        net: text(l, 'LineExtensionAmount'), cat: text(l, 'Item/ClassifiedTaxCategory/ID'), rate: text(l, 'Item/ClassifiedTaxCategory/Percent'),
+        net: text(l, 'LineExtensionAmount'), cat: text(l, 'Item/ClassifiedTaxCategory/ID'), rate: text(l, 'Item/ClassifiedTaxCategory/Percent'), counts: true,
       };
     }),
     extras: all(root, 'AllowanceCharge').map((e) => ({ charge: text(e, 'ChargeIndicator') === 'true', amount: text(e, 'Amount'), reason: text(e, 'AllowanceChargeReason') })),

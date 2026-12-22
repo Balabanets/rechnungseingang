@@ -86,3 +86,6 @@ th { text-align: left; font-weight: 600; }
   .verdict, .drop, .book, .pay { padding-inline: 1rem; } .pay { grid-template-columns: minmax(0, 1fr); } .qr { max-width: 12rem; }
 }
 @media print { .top, .drop, .book, .limits, .reply, .pay { display: none; } body { background: #fff; } .papers { grid-template-columns: 1fr; } }
+.verdict.none { border-color: var(--red); } .verdict.none h2, .book .none { color: var(--red); }
+.verdict li.format::before { background: var(--red); }
+.tax { font-weight: 600; max-width: 60rem; }

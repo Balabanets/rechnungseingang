@@ -44,7 +44,7 @@ try {
   const t = await visit(800, 600);
   await t.evaluate(outputFiles[0].text + ';globalThis.lib = lib;');
   const run = (xml, text) => t.evaluate(([x, y]) => { try { const v = lib.readXml(x); return { v, f: lib.check(v, '2027-01-10'), p: y ? lib.compare(v, y) : [] }; } catch (e) { return { error: e.message }; } }, [xml, text]);
-  const rules = async (xml) => (await run(xml)).f.map((x) => `${x.level === 'error' ? '!' : '?'}${x.rule}`);
+  const rules = async (xml) => (await run(xml)).f.map((x) => `${{ error: '!', format: '#', hint: '?' }[x.level]}${x.rule}`);
   const [a, b] = [await run(cii(good)), await run(ubl(good))];
   assert.deepEqual(a.f, [], 'richtige CII');
   assert.deepEqual(b.f, [], 'richtige UBL');
@@ -54,10 +54,10 @@ try {
   const s = sums(good);
   assert.equal(s.net, 70.47);
   const cases = [
-    [cii({ ...good, tax: 13.3 }), ['!BR-CO-17']], [cii({ ...good, gross: 90 }), ['!BR-CO-15']], [ubl({ ...good, due: '', delivery: '' }), ['?§ 14 Abs. 4 Nr. 6 UStG', '!BR-CO-25']],
-    [cii({ ...good, number: '' }), ['!BR-2']], [cii({ ...good, iban: good.iban.replace(/.$/, (c) => String((Number(c) + 1) % 10)) }), ['!IBAN']], [cii({ ...good, vatId: 'DE123456780' }), ['!BR-CO-9']], [cii({ ...good, vatId: '' }), ['!§ 14 Abs. 4 Nr. 2 UStG']],
-    [cii({ ...good, date: '2027-02-30', due: '2027-03-30' }), ['!BR-CL-DATE']], [cii({ ...good, date: '2027-02-01', due: '2027-03-01' }), ['?Datum']], [cii({ ...good, rate: 16 }), ['?Steuersatz']], [cii({ ...good, iban: '' }), ['!BR-61']],
-    [cii({ ...good, profile: 'urn:factur-x.eu:1p0:minimum' }), ['!§ 14 Abs. 1 UStG', '?§ 14 Abs. 4 Nr. 6 UStG'].slice(0, 1)],
+    [cii({ ...good, tax: 13.3 }), ['!BR-CO-17']], [cii({ ...good, tax: 13.41, gross: 83.88 }), ['?Rundung']], [cii({ ...good, gross: 90 }), ['!BR-CO-15']], [ubl({ ...good, due: '', delivery: '' }), ['?§ 14 Abs. 4 Nr. 6 UStG', '?BR-CO-25']],
+    [cii({ ...good, number: '' }), ['!BR-02']], [cii({ ...good, iban: good.iban.replace(/.$/, (c) => String((Number(c) + 1) % 10)) }), ['!IBAN']], [cii({ ...good, vatId: 'DE123456780' }), ['!BR-CO-09']], [cii({ ...good, vatId: '' }), ['!§ 14 Abs. 4 Nr. 2 UStG']],
+    [cii({ ...good, date: '2027-02-30', due: '2027-03-30' }), ['!BR-03']], [cii({ ...good, date: '2027-02-01', due: '2027-03-01' }), ['?Datum']], [cii({ ...good, rate: 16 }), ['?Steuersatz']], [cii({ ...good, iban: '' }), ['?BR-61']],
+    [cii({ ...good, profile: 'urn:factur-x.eu:1p0:minimum' }), ['#§ 14 Abs. 1 UStG']],
     [cii(good).replace('<ram:LineTotalAmount>70.47', '<ram:LineTotalAmount>71.47'), ['!BR-CO-10', '!BR-CO-13']], [cii(good).replaceAll('70.47', '70,47'), ['!Format']],
     [cii(good).replaceAll('<ram:CategoryCode>S', '<ram:CategoryCode>AE').replaceAll('Percent>19<', 'Percent>0<').replaceAll('13.39', '0.00').replaceAll('83.86', '70.47'), ['?BR-AE-10', '?§ 13b UStG']],
   ];
@@ -86,7 +86,7 @@ try {
   await p.waitForTimeout(500);
   await p.screenshot({ path: 'shots/gut.png', fullPage: true });
   await p.getByRole('button', { name: 'eine gefälschte' }).click();
-  await p.getByRole('heading', { name: 'Nicht bezahlen, erst klären' }).waitFor();
+  await p.getByRole('heading', { name: 'Erst klären, dann bezahlen' }).waitFor();
   assert.match(await p.locator('.verdict').textContent(), /gefälschte Rechnungen/);
   assert.equal(await p.locator('.qr').count(), 0, 'kein Zahlcode bei Fehlern');
   assert.equal(await p.locator('.reply').count(), 0, 'keine Nachricht an eine vielleicht gefälschte Adresse');
@@ -96,8 +96,14 @@ try {
   await p.getByText('Aus 596,00').waitFor();
   await p.getByRole('button', { name: 'Nachricht kopieren' }).click();
   assert.match(await p.evaluate(() => navigator.clipboard.readText()), /R-88213 vom 15\.12\.2026.*- Die Umsatzsteuer zu 19 % ist falsch berechnet/s);
+  await p.getByRole('button', { name: 'eine mit harmlosem Fehler' }).click();
+  await p.getByRole('heading', { name: 'Kurz ansehen, dann buchen' }).waitFor();
+  assert.match(await p.locator('.verdict').textContent(), /Käuferreferenz fehlt\..*Keine Pflichtangabe ist betroffen.*XRechnung 3\.0/s);
+  assert.equal(await p.locator('.verdict li').count(), 1);
+  await p.screenshot({ path: 'shots/harmlos.png', fullPage: true });
   await p.getByRole('button', { name: 'eine, die nicht' }).click();
-  await p.getByText('zählt nicht als E-Rechnung').waitFor();
+  await p.getByRole('heading', { name: 'Keine E-Rechnung' }).waitFor();
+  assert.match(await p.locator('.verdict').textContent(), /zählt nicht als E-Rechnung/);
   // eigene Dateien, darunter Unbrauchbares und eine doppelte
   const plainPdf = Buffer.from(await pdf(good, null));
   await p.locator('#files').setInputFiles([
@@ -106,7 +112,7 @@ try {
     { name: 'latin1.xml', mimeType: 'text/xml', buffer: Buffer.from(ubl({ ...good, number: '=1+1', seller: 'Käse Größe' }).replace('UTF-8', 'ISO-8859-1'), 'latin1') },
   ]);
   await p.getByText('liegt schon vor').waitFor();
-  assert.equal(await p.locator('.book tbody tr').count(), 9);
+  assert.equal(await p.locator('.book tbody tr').count(), 10);
   for (const [file, text] of [['ohne-daten.pdf', 'gewöhnliches PDF'], ['kaputt.pdf', 'lässt sich nicht lesen'], ['bild.xml', 'kein lesbares XML']]) {
     await p.locator('.book tr', { hasText: file }).getByRole('button').click();
     await p.locator('.verdict').getByText(text).first().waitFor();
@@ -115,7 +121,7 @@ try {
   const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle speichern' }).click()]);
   const csv = fs.readFileSync(await dl.path(), 'utf8');
   assert.ok(csv.startsWith('\ufeff"Lieferant";"Rechnungsnummer"') && csv.includes(`"'=1+1"`) && csv.includes('"423,30";"80,43"'), csv);
-  assert.equal(csv.trim().split('\r\n').length, 10);
+  assert.equal(csv.trim().split('\r\n').length, 11);
   assert.deepEqual(outside, [], 'nichts verlässt den Rechner');
   console.log('✓ Oberfläche: Beispiele, eigene Dateien, Liste, Tabelle, keine fremde Adresse aufgerufen');
 

@@ -5,6 +5,8 @@ type Item = { name: string; qty: number; unit: string; price: number };
 export type Data = {
   number: string; date: string; due: string; delivery: string; profile: string; iban: string; vatId: string; seller: string; items: Item[]; rate: number; tax?: number; gross?: number;
   street: string; city: string; mail: string;
+  /** Käuferreferenz, nur in UBL */
+  ref?: string;
 };
 const cent = (n: number) => Math.round(n * 100 + 1e-7) / 100;
 const two = (n: number) => n.toFixed(2);
@@ -25,7 +27,7 @@ export function vatId(eight: string) {
   for (const c of eight) p = (((Number(c) + p) % 10 || 10) * 2) % 11;
   return `DE${eight}${(11 - p) % 10}`;
 }
-const BUYER = { name: 'Werkstatt Kolbe & Tochter', street: 'Beispielweg 27', zip: '12345', city: 'Musterstadt' };
+const BUYER = { name: 'Werkstatt Kolbe & Tochter', street: 'Beispielweg 27', zip: '12345', city: 'Musterstadt', mail: 'rechnung@werkstatt-kolbe.example' };
 
 export function cii(d: Data) {
   const s = sums(d);
@@ -52,11 +54,11 @@ export function ubl(d: Data) {
   const eur = (tag: string, n: number) => `<cbc:${tag} currencyID="EUR">${two(n)}</cbc:${tag}>`;
   const [zip, city] = d.city.split(' ');
   const cat = (tag: string) => `<cac:${tag}><cbc:ID>S</cbc:ID><cbc:Percent>${d.rate}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:${tag}>`;
-  const party = (name: string, street: string, z: string, c: string, vat = '') => `<cac:Party><cac:PostalAddress><cbc:StreetName>${street}</cbc:StreetName><cbc:CityName>${c}</cbc:CityName><cbc:PostalZone>${z}</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>${vat ? `<cac:PartyTaxScheme><cbc:CompanyID>${vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ''}<cac:PartyLegalEntity><cbc:RegistrationName>${x(name)}</cbc:RegistrationName></cac:PartyLegalEntity><cac:Contact><cbc:ElectronicMail>${vat ? d.mail : ''}</cbc:ElectronicMail></cac:Contact></cac:Party>`;
+  const party = (name: string, street: string, z: string, c: string, mail: string, vat = '') => `<cac:Party><cbc:EndpointID schemeID="EM">${mail}</cbc:EndpointID><cac:PostalAddress><cbc:StreetName>${street}</cbc:StreetName><cbc:CityName>${c}</cbc:CityName><cbc:PostalZone>${z}</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>${vat ? `<cac:PartyTaxScheme><cbc:CompanyID>${vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ''}<cac:PartyLegalEntity><cbc:RegistrationName>${x(name)}</cbc:RegistrationName></cac:PartyLegalEntity>${vat ? `<cac:Contact><cbc:Name>Buchhaltung</cbc:Name><cbc:Telephone>+49 1234 000000</cbc:Telephone><cbc:ElectronicMail>${mail}</cbc:ElectronicMail></cac:Contact>` : ''}</cac:Party>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
-<cbc:CustomizationID>${d.profile}</cbc:CustomizationID><cbc:ID>${d.number}</cbc:ID><cbc:IssueDate>${d.date}</cbc:IssueDate>${d.due ? `<cbc:DueDate>${d.due}</cbc:DueDate>` : ''}<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cbc:BuyerReference>Kolbe</cbc:BuyerReference>
-<cac:AccountingSupplierParty>${party(d.seller, d.street, zip, city, d.vatId)}</cac:AccountingSupplierParty><cac:AccountingCustomerParty>${party(BUYER.name, BUYER.street, BUYER.zip, BUYER.city)}</cac:AccountingCustomerParty>
+<cbc:CustomizationID>${d.profile}</cbc:CustomizationID><cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID><cbc:ID>${d.number}</cbc:ID><cbc:IssueDate>${d.date}</cbc:IssueDate>${d.due ? `<cbc:DueDate>${d.due}</cbc:DueDate>` : ''}<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>${d.ref === '' ? '' : `<cbc:BuyerReference>${d.ref ?? 'Kolbe'}</cbc:BuyerReference>`}
+<cac:AccountingSupplierParty>${party(d.seller, d.street, zip, city, d.mail, d.vatId)}</cac:AccountingSupplierParty><cac:AccountingCustomerParty>${party(BUYER.name, BUYER.street, BUYER.zip, BUYER.city, BUYER.mail)}</cac:AccountingCustomerParty>
 ${d.delivery ? `<cac:Delivery><cbc:ActualDeliveryDate>${d.delivery}</cbc:ActualDeliveryDate></cac:Delivery>` : ''}
 <cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cbc:PaymentID>${d.number}</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${d.iban}</cbc:ID><cbc:Name>${x(d.seller)}</cbc:Name></cac:PayeeFinancialAccount></cac:PaymentMeans>
 <cac:TaxTotal>${eur('TaxAmount', s.tax)}<cac:TaxSubtotal>${eur('TaxableAmount', s.net)}${eur('TaxAmount', s.tax)}${cat('TaxCategory')}</cac:TaxSubtotal></cac:TaxTotal>
@@ -105,13 +107,15 @@ const base: Data = {
   items: [{ name: 'Bremsbeläge Vorderachse, Satz', qty: 2, unit: 'SET', price: 48.9 }, { name: 'Ölfilter', qty: 10, unit: 'H87', price: 7.35 }, { name: 'Motoröl 5W-30, Fass', qty: 60, unit: 'LTR', price: 4.2 }],
 };
 export async function samples(): Promise<Record<string, Uint8Array | string>> {
-  const strom: Data = { ...base, number: 'R-88213', date: '2026-12-15', due: '', delivery: '', seller: 'Reifen Nord e.K.', street: 'Beispielkai 3', city: '12345 Musterstadt', mail: 'buero@reifen-nord.example', iban: iban('8150009'), vatId: vatId('99776655'),
-    profile: 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0', items: [{ name: 'Winterreifen 205/55 R16', qty: 8, unit: 'H87', price: 71.5 }, { name: 'Altreifen entsorgen', qty: 8, unit: 'H87', price: 3 }], tax: 108.68, gross: 704.68 };
+  const xr = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
+  const reifen: Data = { ...base, number: 'R-88213', date: '2026-12-15', due: '2026-12-29', delivery: '2026-12-15', seller: 'Reifen Nord e.K.', street: 'Beispielkai 3', city: '12345 Musterstadt', mail: 'buero@reifen-nord.example', iban: iban('8150009'), vatId: vatId('99776655'),
+    profile: xr, items: [{ name: 'Winterreifen 205/55 R16', qty: 8, unit: 'H87', price: 71.5 }, { name: 'Altreifen entsorgen', qty: 8, unit: 'H87', price: 3 }], tax: 108.68, gross: 704.68 };
   const kasse: Data = { ...base, number: '2026/044', date: '2026-12-16', delivery: '2026-12-16', due: '2026-12-30', seller: 'Bürobedarf Sommer', street: 'Musterplatz 1', mail: 'post@buero-sommer.example', vatId: vatId('99665544'), iban: iban('2300456'), profile: 'urn:factur-x.eu:1p0:minimum', items: [{ name: 'Druckerpapier A4, Karton', qty: 3, unit: 'H87', price: 24.5 }] };
   return {
     'in-ordnung.pdf': await pdf(base, cii(base)),
     'andere-iban.pdf': await pdf({ ...base, number: 'TB-2026-0131' }, cii({ ...base, number: 'TB-2026-0131', iban: iban('99000777') })),
-    'falsch-gerechnet.xml': ubl(strom),
+    'falsch-gerechnet.xml': ubl(reifen),
+    'ohne-referenz.xml': ubl({ ...reifen, number: 'R-88240', ref: '', tax: undefined, gross: undefined }),
     'nur-minimum.pdf': await pdf(kasse, cii(kasse)),
   };
 }
