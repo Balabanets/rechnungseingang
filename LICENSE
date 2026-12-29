@@ -1,0 +1,15 @@
+Copyright (c) 2026 Valerii Balabanets. All rights reserved.
+
+This repository is published solely for viewing and portfolio purposes.
+
+No permission is granted to copy, modify, merge, publish, distribute, sublicense,
+sell, or use this software or any portion of it (including for commercial
+purposes or self-hosting) without prior written permission from the copyright
+holder.
+
+---
+
+Third-party components and rule sets under `rules/` remain subject to their
+respective upstream licenses (see `rules/README.md` and
+`rules/LICENSE-xrechnung-schematron.txt`), including EUPL-1.2, Apache-2.0,
+UN/CEFACT, and OASIS terms.
