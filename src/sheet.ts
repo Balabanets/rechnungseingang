@@ -1,11 +1,11 @@
 /** Blatt Papier für PDF-Dateien: Schrift, Umbruch, Seiten, und was PDF/A-3 verlangt (eingebettete Schriften, Farbprofil, XMP, Kennung). */
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, PDFHexString, PDFName, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { SITE } from './host.ts';
 
 export type Fonts = { regular: Uint8Array; bold: Uint8Array };
 export type Style = { size?: number; b?: boolean; right?: boolean; soft?: boolean; red?: boolean };
 export const [W, H, LEFT, RIGHT, BOTTOM] = [595.28, 841.89, 62, 540, 750];
-const PRODUCER = 'rechnung.balabanets.uk';
 const [INK, SOFT, RED, RULE] = [rgb(0.125, 0.188, 0.239), rgb(0.29, 0.357, 0.408), rgb(0.718, 0.122, 0.09), rgb(0.66, 0.71, 0.75)];
 type Glyphs = { hasGlyphForCodePoint(n: number): boolean };
 export const glyphs = (font: Uint8Array) => fontkit.create(font as never) as unknown as Glyphs;
@@ -94,7 +94,7 @@ export class Sheet {
   /** `extra`: weitere Beschreibung im XMP, zum Beispiel die von ZUGFeRD */
   async finish(title: string, author: string, now: Date, extra = '') {
     const { doc } = this;
-    doc.setTitle(title); doc.setAuthor(author); doc.setProducer(PRODUCER); doc.setCreator(PRODUCER); doc.setLanguage('de-DE'); doc.setCreationDate(now); doc.setModificationDate(now);
+    doc.setTitle(title); doc.setAuthor(author); doc.setProducer(SITE); doc.setCreator(SITE); doc.setLanguage('de-DE'); doc.setCreationDate(now); doc.setModificationDate(now);
     const { context, catalog } = doc;
     const icc = context.register(context.flateStream(sRgb(), { N: 3 }));
     catalog.set(PDFName.of('OutputIntents'), context.obj([{ Type: 'OutputIntent', S: 'GTS_PDFA1', OutputConditionIdentifier: PDFHexString.fromText('sRGB'), Info: PDFHexString.fromText('sRGB IEC61966-2.1'), DestOutputProfile: icc }]));
@@ -112,7 +112,7 @@ function xmp(title: string, author: string, now: Date, extra: string) {
 <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>
 <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">${x(title)}</rdf:li></rdf:Alt></dc:title><dc:creator><rdf:Seq><rdf:li>${x(author)}</rdf:li></rdf:Seq></dc:creator></rdf:Description>
-<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><xmp:CreatorTool>${PRODUCER}</xmp:CreatorTool><xmp:CreateDate>${at}</xmp:CreateDate><xmp:ModifyDate>${at}</xmp:ModifyDate><pdf:Producer>${PRODUCER}</pdf:Producer></rdf:Description>
+<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><xmp:CreatorTool>${SITE}</xmp:CreatorTool><xmp:CreateDate>${at}</xmp:CreateDate><xmp:ModifyDate>${at}</xmp:ModifyDate><pdf:Producer>${SITE}</pdf:Producer></rdf:Description>
 ${extra}</rdf:RDF></x:xmpmeta>
 ${' '.repeat(100)}
 <?xpacket end="w"?>`;

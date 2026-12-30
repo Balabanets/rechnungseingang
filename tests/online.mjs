@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
+import { HOST } from '../src/host.ts';
 
-const base = `${(process.argv[2] ?? 'https://rechnung.balabanets.uk').replace(/\/$/, '')}/`;
+const base = `${(process.argv[2] ?? HOST).replace(/\/$/, '')}/`;
 const browser = await chromium.launch({ channel: 'chrome' });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();

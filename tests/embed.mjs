@@ -1,11 +1,12 @@
 // Die Prüfung in einer fremden Website, mit genau dem Code, den die Seite „Einbinden“ anbietet: node tests/embed.mjs
+import { HOST } from '../src/host.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import { base, close, outside, problems, visit } from './browser.mjs';
 
 const text = (id) => fs.readFileSync('dist/einbinden/index.html', 'utf8').match(new RegExp(`id="${id}">([^]*?)</pre>`))[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-const code = text('code-frame').replaceAll('https://rechnung.balabanets.uk', base.slice(0, -1));
+const code = text('code-frame').replaceAll(HOST, base.slice(0, -1));
 const foreign = http.createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><html lang="de"><title>Kanzlei</title><h1>Kanzlei Beispiel</h1>${code}</html>`)).listen(0, '127.0.0.1');
 await new Promise((ok) => foreign.on('listening', ok));
 try {

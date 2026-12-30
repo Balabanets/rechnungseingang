@@ -1,5 +1,6 @@
 /** Drei Fragen, eine Antwort: ab wann E-Rechnungen Pflicht sind (§ 14, § 27 Abs. 38 UStG, § 34a UStDV) */
 import { t } from './lang.ts';
+import { offer } from './offer.ts';
 
 const form = document.querySelector<HTMLFormElement>('#quiz')!;
 const answer = document.querySelector<HTMLElement>('#answer')!;
@@ -14,6 +15,6 @@ export function decide(to: string, small: string, sales: string): [string, strin
 form.addEventListener('change', () => {
   const get = (name: string) => (form.elements.namedItem(name) as RadioNodeList).value;
   const hit = decide(get('to'), get('small'), get('sales'));
-  answer.innerHTML = hit ? `<h2>${t(hit[0])}</h2><p>${t(hit[1])}</p>${hit[0].startsWith('Ab') ? `<p><a href="../schreiben/">${t('E-Rechnung schreiben')}</a></p>` : `<p><a href="../">${t('E-Rechnung prüfen')}</a></p>`}` : `<p>${t('Beantworten Sie auch die anderen Fragen.')}</p>`;
+  answer.innerHTML = hit ? `<h2>${t(hit[0])}</h2><p>${t(hit[1])}</p>${hit[0].startsWith('Ab') ? `<p><a href="../schreiben/">${t('E-Rechnung schreiben')}</a></p>${offer()}` : `<p><a href="../">${t('E-Rechnung prüfen')}</a></p>`}` : `<p>${t('Beantworten Sie auch die anderen Fragen.')}</p>`;
   answer.classList.toggle('known', !!hit);
 });

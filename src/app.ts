@@ -6,6 +6,7 @@ import { forged, has, RAN, state, tax, VERDICT, type Entry, type Given, type Sou
 import { fonts, kind, safeName, save } from './files.ts';
 import { giro } from './giro.ts';
 import { FOLDER, LANG, say, t } from './lang.ts';
+import { offer } from './offer.ts';
 import { MIME } from './make.ts';
 import { meaning } from './meaning.ts';
 import * as memory from './memory.ts';
@@ -238,6 +239,7 @@ ${v || e.pdf ? `<div class="papers${e.pdf && v ? '' : ' single'}">
   ${e.pdf ? `<section aria-labelledby="sheet"><h2 id="sheet">${t('Das sehen Sie im PDF')}</h2><div class="sheet"></div></section>` : ''}
   ${v ? `<section aria-labelledby="listing"><h2 id="listing">${t('Das übernimmt Ihr Buchhaltungsprogramm')}</h2><div class="listing">${printout(e)}</div>${e.pdf ? '' : `<p class="below"><button type="button" class="btn quiet" id="readable">${t('Als lesbares PDF speichern')}</button></p>`}</section>` : ''}
 </div>` : ''}
+${offer()}
 ${qr ? `<section class="pay"><div class="qr"></div><div><h2>${t('Mit der Banking-App bezahlen')}</h2><p>${t('Code in der App unter „Fotoüberweisung“ oder „QR-Code“ scannen. Empfänger, IBAN, Betrag und Verwendungszweck sind dann ausgefüllt. Vergleichen Sie die IBAN, bevor Sie freigeben.')}</p></div></section>` : ''}`;
   if (qr) {
     $('.qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });

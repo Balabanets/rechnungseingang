@@ -1,6 +1,6 @@
 // Ratgeber: Fristen und Pflichtangaben, Handwerk, XRechnung öffnen, Leitweg-ID, gefälschte Rechnungen, Einbinden. Jede Aussage zum Recht stammt aus den Quellen am Ende der Seite.
 import { DUTY_FIELDS, FIELDS } from './fields.ts';
-import { esc, head, HOST, sources, STAND, table, type Page } from './frame.ts';
+import { esc, head, HOST, SITE, sources, STAND, table, type Page } from './frame.ts';
 import { checker } from './tools.ts';
 
 const BMF = 'https://www.bundesfinanzministerium.de/Content/DE/';
@@ -225,7 +225,7 @@ ${table([
     ['Weg', 'Die Seite läuft über das Netz von Cloudflare, Inc. auf einem eigenen Server in Deutschland.'],
   ])}
 <p>Ein Satz für Ihre Datenschutzerklärung:</p>
-<pre class="code" tabindex="0" id="code-text">Auf dieser Seite ist die Prüfung für E-Rechnungen von Valerii Balabanets (rechnung.balabanets.uk) eingebunden. Beim Laden überträgt Ihr Browser Ihre IP-Adresse an diesen Dienst, der über das Netz von Cloudflare, Inc. ausgeliefert wird. Rechnungen, die Sie dort öffnen, werden nur in Ihrem Browser gelesen und nicht übertragen. Es werden keine Cookies gesetzt.</pre>
+<pre class="code" tabindex="0" id="code-text">Auf dieser Seite ist die Prüfung für E-Rechnungen von Valerii Balabanets (${SITE}) eingebunden. Beim Laden überträgt Ihr Browser Ihre IP-Adresse an diesen Dienst, der über das Netz von Cloudflare, Inc. ausgeliefert wird. Rechnungen, die Sie dort öffnen, werden nur in Ihrem Browser gelesen und nicht übertragen. Es werden keine Cookies gesetzt.</pre>
 <p><button type="button" class="btn quiet" data-copy="code-text">Text kopieren</button></p>
 <h2>Bedingungen</h2>
 <p>Sie dürfen den Rahmen auf jeder Website einsetzen, auch geschäftlich. Der Hinweis auf die Herkunft unter der Prüfung bleibt stehen. Das Ergebnis ist keine Steuerberatung, und eine Garantie, dass die Seite immer erreichbar ist, gibt es bei einem kostenlosen Angebot nicht.</p>
@@ -237,6 +237,6 @@ ${table([
 const framed: Page = {
   path: 'rahmen/', title: 'E-Rechnung prüfen', description: 'Prüfung für E-Rechnungen zum Einbinden in andere Websites.', script: 'rahmen.js', hidden: true, bare: true, german: true,
   body: `<h1 class="sr">E-Rechnung prüfen</h1><main id="inhalt">${checker([['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler']], false)}</main>
-<footer class="foot"><p>Die Datei verlässt Ihren Rechner nicht. Ein Angebot von <a href="../">rechnung.balabanets.uk</a></p><p><a href="https://balabanets.uk/de/impressum">Impressum</a> <a href="../datenschutz/">Datenschutz</a></p></footer>`,
+<footer class="foot"><p>Die Datei verlässt Ihren Rechner nicht. Ein Angebot von <a href="../">${SITE}</a></p><p><a href="https://balabanets.uk/de/impressum">Impressum</a> <a href="../datenschutz/">Datenschutz</a></p></footer>`,
 };
 export const guides = [deadlines, crafts, open, route, forged, embed, framed];

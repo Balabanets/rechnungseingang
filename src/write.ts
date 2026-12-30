@@ -6,6 +6,7 @@ import { RAN } from './entry.ts';
 import { fonts, safeName, save } from './files.ts';
 import { cii, euro, german, KINDS, next, num, problems, routing, routingOk, totals, UNITS, type Attachment, type Draft, type Paid, type Problem } from './make.ts';
 import { t } from './lang.ts';
+import { offer } from './offer.ts';
 import { offline } from './offline.ts';
 import { decode, readXml, type Invoice } from './read.ts';
 
@@ -115,7 +116,7 @@ async function create() {
 ${xr && routing(d.buyer.ref) && !routingOk(d.buyer.ref) ? `<p class="tax">${t('Die Prüfziffer der Leitweg-ID passt nicht. Bitte vergleichen Sie sie mit dem Auftrag, bevor Sie die Datei senden.')}</p>` : ''}
 <p><button type="button" class="btn" id="save">${t(xr ? 'XRechnung speichern' : 'PDF mit Rechnungsdaten speichern')}</button></p>
 <p>${t(xr ? 'Im Auftrag der Behörde steht, über welches Portal oder an welche E-Mail-Adresse Sie die Datei schicken.' : 'Schicken Sie genau diese Datei per E-Mail. Wer sie druckt und neu einscannt, verliert die Rechnungsdaten.')} ${t('Bewahren Sie sie acht Jahre lang auf. Sie dient auch als Vorlage für die nächste Rechnung.')}</p>
-<p class="small">${t('Geprüft nach: {list}.', { list: result.ran.map((r) => t(RAN[r])).join(', ') })}</p></section>
+<p class="small">${t('Geprüft nach: {list}.', { list: result.ran.map((r) => t(RAN[r])).join(', ') })}</p>${offer()}</section>
 <div class="papers single"><section><h2>${t(xr ? 'So liest es der Empfänger' : 'So sieht das PDF aus')}</h2><div class="sheet"></div></section></div>`;
     document.querySelector('#save')?.addEventListener('click', () => (xr ? save(xml, 'application/xml', `${file}.xml`) : save(bytes, 'application/pdf', `${file}.pdf`)));
     done.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });

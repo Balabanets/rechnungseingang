@@ -1,6 +1,7 @@
 /** Prüfbericht zum Aufbewahren und lesbare Fassung einer reinen XML-Rechnung. Wird erst geladen, wenn jemand sie speichert. */
 import { day, money, spaced, typeName } from './check.ts';
 import { RAN, state, tax, VERDICT, type Entry } from './entry.ts';
+import { SITE } from './host.ts';
 import { rows, type Row } from './show.ts';
 import { LEFT, RIGHT, Sheet, type Fonts, type Style } from './sheet.ts';
 
@@ -23,7 +24,7 @@ export async function report(list: Entry[], fonts: Fonts, now = new Date()) {
   p.put('Prüfbericht', LEFT, p.y, { size: 20, b: true });
   p.y += 24;
   pairs(p, [
-    ['Erstellt', `${when(now)} Uhr, ${list.length === 1 ? 'eine Datei' : `${list.length} Dateien`}`], ['Prüfprogramm', 'rechnung.balabanets.uk, Prüfung im Browser des Anwenders'],
+    ['Erstellt', `${when(now)} Uhr, ${list.length === 1 ? 'eine Datei' : `${list.length} Dateien`}`], ['Prüfprogramm', `${SITE}, Prüfung im Browser des Anwenders`],
     ['Regelwerke', 'Schema: UN/CEFACT Cross Industry Invoice D16B, OASIS UBL 2.1. EN 16931: Prüfregeln der Europäischen Kommission, Fassung 1.3.17. XRechnung 3.0: Prüfregeln der KoSIT, Fassung 2.6.0.'],
   ]);
   for (const e of list) {
@@ -75,7 +76,7 @@ export async function report(list: Entry[], fonts: Fonts, now = new Date()) {
   p.y += 4;
   p.text('Dieser Bericht hält das Ergebnis einer technischen Prüfung fest. Er ist kein amtlicher Prüfbericht und keine Steuerberatung. Ob die Leistung erbracht wurde und der Steuersatz passt, muss der Empfänger selbst prüfen. Zum Nachweis bietet es sich an, den Bericht aufzubewahren (Bundesfinanzministerium, Schreiben vom 15. Oktober 2025, Rn. 35a).', { size: 8.5, soft: true }, LEFT, 12);
   numbered(p, 'Prüfbericht');
-  return p.finish('Prüfbericht', 'rechnung.balabanets.uk', now);
+  return p.finish('Prüfbericht', SITE, now);
 }
 
 export async function readable(e: Entry, fonts: Fonts, now = new Date()) {
