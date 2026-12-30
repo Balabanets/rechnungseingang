@@ -2,6 +2,10 @@
 @font-face { font-family: Plex; font-weight: 600; font-display: swap; src: url(fonts/sans-600.woff2) format('woff2'); }
 @font-face { font-family: PlexMono; font-weight: 400; font-display: swap; src: url(fonts/mono-400.woff2) format('woff2'); }
 @font-face { font-family: PlexMono; font-weight: 600; font-display: swap; src: url(fonts/mono-600.woff2) format('woff2'); }
+@font-face { font-family: Plex; font-weight: 400; font-display: swap; src: url(fonts/sans-400-cyrillic.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: Plex; font-weight: 600; font-display: swap; src: url(fonts/sans-600-cyrillic.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: PlexMono; font-weight: 400; font-display: swap; src: url(fonts/mono-400-cyrillic.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: PlexMono; font-weight: 600; font-display: swap; src: url(fonts/mono-600-cyrillic.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
 
 /* Links das Blatt, rechts das grün gestreifte Endlospapier aus dem Rechenzentrum, Rotstift für alles, was nicht stimmt */
 :root { --ink: #20303d; --desk: #d5dde2; --rule: #a9b6bf; --soft: #4a5b68; --bar: #dcefe1; --red: #b71f17; --green: #17653a; --edge: clamp(1rem, 4vw, 3.5rem); }
@@ -29,7 +33,7 @@ main { padding: 0 var(--edge) 4rem; display: grid; grid-template-columns: minmax
 .drop { background: #fff; border: 2px dashed var(--soft); border-radius: 3px; padding: 1.5rem; display: grid; gap: 1rem; }
 .drop > p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .drop.over { background: var(--bar); border-color: var(--green); border-style: solid; }
-.samples button, .book td button { font: inherit; color: inherit; background: none; border: 0; padding: .15rem 0; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; margin-right: .9rem; }
+.samples button, .book td button { font: inherit; color: inherit; background: none; border: 0; padding: .15rem 0; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; margin-right: .9rem; text-align: left; }
 .busy { cursor: progress; }
 
 #view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
@@ -98,9 +102,9 @@ th { text-align: left; font-weight: 600; }
 /* ---------- Rahmen aller Seiten ---------- */
 body { min-height: 100vh; display: flex; flex-direction: column; } main { flex: 1; align-content: start; }
 .skip { position: absolute; left: -99rem; } .skip:focus { left: var(--edge); top: .5rem; background: #fff; padding: .4rem .8rem; z-index: 2; }
-.nav { padding: 1rem var(--edge) 0; } .nav ul { display: flex; flex-wrap: wrap; gap: .3rem 1.8rem; }
+.nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1.8rem; padding: 1rem var(--edge) 0; } .nav ul { display: flex; flex-wrap: wrap; gap: .3rem 1.8rem; } .nav .langs { gap: .3rem 1.1rem; }
 .nav a { display: inline-block; padding: .35rem 0; text-decoration: none; border-bottom: 3px solid transparent; } .nav a:hover { border-color: var(--rule); } .nav a[aria-current] { font-weight: 600; border-color: var(--ink); }
-.foot { padding: 1.4rem var(--edge) 2rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 2rem; font-size: .9375rem; border-top: 1px solid var(--rule); } .foot p + p, .foot ul { display: flex; flex-wrap: wrap; gap: 0 1.2rem; } .foot ul { flex-basis: 100%; } .foot ul a { display: inline-block; padding: .2rem 0; }
+.foot { padding: 1.4rem var(--edge) 2rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 2rem; font-size: .9375rem; border-top: 1px solid var(--rule); } .foot p + p, .foot ul { display: flex; flex-wrap: wrap; gap: 0 1.2rem; } .foot ul { flex-basis: 100%; } .foot p a { display: inline-block; padding-block: .15rem; } .foot ul a { display: inline-block; padding: .2rem 0; }
 
 /* ---------- Texte ---------- */
 .text { background: #fff; padding: clamp(1.2rem, 3vw, 2.4rem) clamp(1rem, 3.5vw, 2.8rem); max-width: 62rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
@@ -144,6 +148,8 @@ summary { cursor: pointer; padding: .3rem 0; } details .grid { margin-top: .6rem
 .go { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; } #missing { color: var(--red); font-weight: 600; } .btn:disabled { opacity: .7; cursor: progress; }
 #done { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; } #done:empty { display: none; } #done .verdict p { max-width: 44rem; }
 @media (max-width: 60rem) { .quiz { grid-template-columns: minmax(0, 1fr); } .paper { grid-template-columns: minmax(0, 1fr); } #items li, [data-mode] #items li { grid-template-columns: repeat(6, minmax(0, 1fr)); } #items li > :first-child { grid-column: 1 / -1; } #items li > :nth-child(-n + 5):not(:first-child) { grid-column: span 3; } #items output { grid-column: 1 / 5; text-align: left; } li > .drop-row { grid-column: 5 / -1; justify-self: end; } #attached .drop-row { justify-self: start; } #paid li, [data-mode] #paid li { grid-template-columns: repeat(6, minmax(0, 1fr)); } #paid li > :nth-child(-n + 4) { grid-column: span 3; } #paid output { grid-column: 1 / 5; text-align: left; } }
+/* Auf dem Telefon stehen die Zellen der Feldtabellen untereinander, sonst müsste man seitlich schieben */
+@media (max-width: 34rem) { .fields:not(.sum) { min-width: 0; } .fields:not(.sum) thead { display: none; } .fields:not(.sum) :is(th, td) { display: block; width: auto; padding-right: 0; } .fields:not(.sum) td { border-top: 0; padding-top: 0; } .fields td[data-kind]::before { content: attr(data-kind) ': '; font-size: .875rem; color: var(--soft); } }
 @media (max-width: 34rem) { .rules li { grid-template-columns: minmax(0, 1fr); padding-inline: 1rem; } .text tbody:not(.fields *) :is(th, td) { display: block; width: auto; padding-right: 0; } .text tbody:not(.fields *) td { border-top: 0; padding-top: 0; } }
 
 /* ---------- Einbinden in fremde Websites ---------- */

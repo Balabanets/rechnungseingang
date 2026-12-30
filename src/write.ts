@@ -5,6 +5,7 @@ import { count } from './count.ts';
 import { RAN } from './entry.ts';
 import { fonts, safeName, save } from './files.ts';
 import { cii, euro, german, KINDS, next, num, problems, routing, routingOk, totals, UNITS, type Attachment, type Draft, type Paid, type Problem } from './make.ts';
+import { t } from './lang.ts';
 import { offline } from './offline.ts';
 import { decode, readXml, type Invoice } from './read.ts';
 
@@ -27,13 +28,13 @@ const get = (name: string) => field(name)?.value ?? '';
 
 function addRow(i = { name: '', qty: '1', unit: 'H87', price: '', rate: '19' }) {
   const li = document.createElement('li');
-  li.innerHTML = `<label class="f"><span>Bezeichnung</span><textarea data-k="name" rows="1" maxlength="500">${esc(i.name)}</textarea></label><label class="f"><span>Menge</span><input data-k="qty" inputmode="decimal" value="${esc(i.qty)}"></label><label class="f"><span>Einheit</span><select data-k="unit">${UNITS.map(([c, n]) => `<option value="${c}"${c === i.unit ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="f"><span>Einzelpreis netto</span><input data-k="price" inputmode="decimal" value="${esc(i.price)}"></label><label class="f rate"><span>USt.</span><select data-k="rate">${['19', '7', '0'].map((r) => `<option value="${r}"${r === i.rate ? ' selected' : ''}>${r} %</option>`).join('')}</select></label><output aria-label="Summe der Position"></output><button type="button" class="drop-row" aria-label="Position entfernen">Entfernen</button>`;
+  li.innerHTML = `<label class="f"><span>${t('Bezeichnung')}</span><textarea data-k="name" rows="1" maxlength="500">${esc(i.name)}</textarea></label><label class="f"><span>${t('Menge')}</span><input data-k="qty" inputmode="decimal" value="${esc(i.qty)}"></label><label class="f"><span>${t('Einheit')}</span><select data-k="unit">${UNITS.map(([c, n]) => `<option value="${c}"${c === i.unit ? ' selected' : ''}>${t(n)}</option>`).join('')}</select></label><label class="f"><span>${t('Einzelpreis netto')}</span><input data-k="price" inputmode="decimal" value="${esc(i.price)}"></label><label class="f rate"><span>${t('USt.')}</span><select data-k="rate">${['19', '7', '0'].map((r) => `<option value="${r}"${r === i.rate ? ' selected' : ''}>${r} %</option>`).join('')}</select></label><output aria-label="${t('Summe der Position')}"></output><button type="button" class="drop-row" aria-label="${t('Position entfernen')}">${t('Entfernen')}</button>`;
   list.append(li);
   return li;
 }
 function addPaid(p: Paid = { number: '', date: '', net: '', tax: '' }) {
   const li = document.createElement('li');
-  li.innerHTML = `<label class="f"><span>Nummer der Abschlagsrechnung</span><input data-k="number" maxlength="60" value="${esc(p.number)}"></label><label class="f"><span>vom</span><input data-k="date" type="date" value="${esc(p.date)}"></label><label class="f"><span>Netto</span><input data-k="net" inputmode="decimal" value="${esc(p.net)}"></label><label class="f rate"><span>Umsatzsteuer</span><input data-k="tax" inputmode="decimal" value="${esc(p.tax)}"></label><output aria-label="Abschlag brutto"></output><button type="button" class="drop-row" aria-label="Abschlag entfernen">Entfernen</button>`;
+  li.innerHTML = `<label class="f"><span>${t('Nummer der Abschlagsrechnung')}</span><input data-k="number" maxlength="60" value="${esc(p.number)}"></label><label class="f"><span>${t('vom')}</span><input data-k="date" type="date" value="${esc(p.date)}"></label><label class="f"><span>${t('Netto')}</span><input data-k="net" inputmode="decimal" value="${esc(p.net)}"></label><label class="f rate"><span>${t('Umsatzsteuer')}</span><input data-k="tax" inputmode="decimal" value="${esc(p.tax)}"></label><output aria-label="${t('Abschlag brutto')}"></output><button type="button" class="drop-row" aria-label="${t('Abschlag entfernen')}">${t('Entfernen')}</button>`;
   paid.append(li);
   return li;
 }
@@ -51,11 +52,11 @@ function draft(): Draft {
 function live() {
   if (get('kind') === 'final' && !paid.children.length) addPaid();
   const d = draft();
-  const t = totals(d);
+  const sum = totals(d);
   Object.assign(form.dataset, { format: d.format, mode: d.mode, kind: d.kind });
-  [...paid.children].forEach((li, n) => { li.querySelector('output')!.textContent = t.paid[n]?.gross ? euro(t.paid[n].gross) : ''; });
-  [...list.children].forEach((li, n) => { li.querySelector('output')!.textContent = num(d.items[n].price) === null || num(d.items[n].qty) === null ? '' : euro(t.lines[n]); });
-  const rows: [string, bigint, boolean?][] = [...(t.discount ? [['Summe der Positionen', t.sum], [`Rabatt ${german(t.percent)} %`, -t.discount]] as [string, bigint][] : []), ['Netto', t.net], ...(d.mode === 'normal' ? t.rates.map((r): [string, bigint] => [`Umsatzsteuer ${r.rate} %`, r.tax]) : []), ['Rechnungsbetrag', t.gross, true], ...(t.paid.length ? [['Abzüglich Abschläge', -t.prepaid]] as [string, bigint][] : []), ...(t.prepaid ? [['Noch zu zahlen', t.due, true]] as [string, bigint, boolean][] : [])];
+  [...paid.children].forEach((li, n) => { li.querySelector('output')!.textContent = sum.paid[n]?.gross ? euro(sum.paid[n].gross) : ''; });
+  [...list.children].forEach((li, n) => { li.querySelector('output')!.textContent = num(d.items[n].price) === null || num(d.items[n].qty) === null ? '' : euro(sum.lines[n]); });
+  const rows: [string, bigint, boolean?][] = [...(sum.discount ? [[t('Summe der Positionen'), sum.sum], [t('Rabatt {percent} %', { percent: german(sum.percent) }), -sum.discount]] as [string, bigint][] : []), [t('Netto'), sum.net], ...(d.mode === 'normal' ? sum.rates.map((r): [string, bigint] => [t('Umsatzsteuer {rate} %', { rate: r.rate }), r.tax]) : []), [t('Rechnungsbetrag'), sum.gross, true], ...(sum.paid.length ? [[t('Abzüglich Abschläge'), -sum.prepaid]] as [string, bigint][] : []), ...(sum.prepaid ? [[t('Noch zu zahlen'), sum.due, true]] as [string, bigint, boolean][] : [])];
   $('#sums').innerHTML = rows.map(([k, v, b]) => `<div${b ? ' class="total"' : ''}><dt>${k}</dt><dd>${euro(v)}</dd></div>`).join('');
 }
 function mark(list2: Problem[]) {
@@ -70,10 +71,10 @@ function mark(list2: Problem[]) {
     const id = `e-${name.replace(/\./g, '-')}`;
     el.setAttribute('aria-invalid', 'true');
     el.setAttribute('aria-describedby', id);
-    el.closest('.f')!.insertAdjacentHTML('beforeend', `<em id="${id}">${esc(text)}</em>`);
+    el.closest('.f')!.insertAdjacentHTML('beforeend', `<em id="${id}">${esc(t(text))}</em>`);
     el.closest('details')?.setAttribute('open', '');
   }
-  $('#missing').textContent = list2.length ? `${list2.length === 1 ? 'Eine Angabe fehlt oder stimmt' : `${list2.length} Angaben fehlen oder stimmen`} nicht.` : '';
+  $('#missing').textContent = list2.length === 1 ? t('Eine Angabe fehlt oder stimmt nicht.') : list2.length ? t('{n} Angaben fehlen oder stimmen nicht.', { n: list2.length }) : '';
   first?.focus();
 }
 const remember = () => {
@@ -92,7 +93,7 @@ async function create() {
   remember();
   const button = $<HTMLButtonElement>('#create');
   button.disabled = true;
-  button.textContent = 'Wird geprüft';
+  button.textContent = t('Wird geprüft');
   try {
     const xml = cii(d);
     const v = readXml(xml);
@@ -100,7 +101,7 @@ async function create() {
     const { paper, unknown, openPdf } = await heavy();
     const type = await fonts();
     const odd = unknown(d, type.regular);
-    if (odd.length) { $('#missing').textContent = `Diese Zeichen lassen sich nicht drucken, bitte entfernen: ${odd.slice(0, 10).join(' ')}`; return; }
+    if (odd.length) { $('#missing').textContent = t('Diese Zeichen lassen sich nicht drucken, bitte entfernen: {list}', { list: odd.slice(0, 10).join(' ') }); return; }
     const bytes = await paper(d, xml, type);
     const pdf = await openPdf(bytes.slice());
     // Berichtigungen dürfen zurückliegen, deshalb zählen hier nur echte Fehler
@@ -109,13 +110,13 @@ async function create() {
     if (!findings.length) count('create');
     const xr = d.format === 'xrechnung';
     done.innerHTML = findings.length
-      ? `<section class="verdict bad"><h2 tabindex="-1">So noch nicht</h2><ul>${findings.map((f) => `<li class="error"><p>${esc(f.text)}</p><small>${esc(f.rule)}</small></li>`).join('')}</ul></section>`
-      : `<section class="verdict good"><div><h2 tabindex="-1">${KINDS[d.kind][1]} ${esc(d.number)} ist fertig</h2><p>${esc(d.buyer.name)}, <b>${euro(totals(d).due)}</b>, fällig am ${day(d.due)}</p></div>
-${xr && routing(d.buyer.ref) && !routingOk(d.buyer.ref) ? '<p class="tax">Die Prüfziffer der Leitweg-ID passt nicht. Bitte vergleichen Sie sie mit dem Auftrag, bevor Sie die Datei senden.</p>' : ''}
-<p><button type="button" class="btn" id="save">${xr ? 'XRechnung speichern' : 'PDF mit Rechnungsdaten speichern'}</button></p>
-<p>${xr ? 'Im Auftrag der Behörde steht, über welches Portal oder an welche E-Mail-Adresse Sie die Datei schicken.' : 'Schicken Sie genau diese Datei per E-Mail. Wer sie druckt und neu einscannt, verliert die Rechnungsdaten.'} Bewahren Sie sie acht Jahre lang auf. Sie dient auch als Vorlage für die nächste Rechnung.</p>
-<p class="small">Geprüft nach: ${result.ran.map((r) => RAN[r]).join(', ')}.</p></section>
-<div class="papers single"><section><h2>${xr ? 'So liest es der Empfänger' : 'So sieht das PDF aus'}</h2><div class="sheet"></div></section></div>`;
+      ? `<section class="verdict bad"><h2 tabindex="-1">${t('So noch nicht')}</h2><ul>${findings.map((f) => `<li class="error"><p>${esc(f.here ?? f.text)}</p><small>${esc(t(f.rule))}</small></li>`).join('')}</ul></section>`
+      : `<section class="verdict good"><div><h2 tabindex="-1">${esc(t('{kind} {number} ist fertig', { kind: t(KINDS[d.kind][1]), number: d.number }))}</h2><p>${esc(d.buyer.name)}, <b>${euro(totals(d).due)}</b>, ${t('fällig am {date}', { date: day(d.due) })}</p></div>
+${xr && routing(d.buyer.ref) && !routingOk(d.buyer.ref) ? `<p class="tax">${t('Die Prüfziffer der Leitweg-ID passt nicht. Bitte vergleichen Sie sie mit dem Auftrag, bevor Sie die Datei senden.')}</p>` : ''}
+<p><button type="button" class="btn" id="save">${t(xr ? 'XRechnung speichern' : 'PDF mit Rechnungsdaten speichern')}</button></p>
+<p>${t(xr ? 'Im Auftrag der Behörde steht, über welches Portal oder an welche E-Mail-Adresse Sie die Datei schicken.' : 'Schicken Sie genau diese Datei per E-Mail. Wer sie druckt und neu einscannt, verliert die Rechnungsdaten.')} ${t('Bewahren Sie sie acht Jahre lang auf. Sie dient auch als Vorlage für die nächste Rechnung.')}</p>
+<p class="small">${t('Geprüft nach: {list}.', { list: result.ran.map((r) => t(RAN[r])).join(', ') })}</p></section>
+<div class="papers single"><section><h2>${t(xr ? 'So liest es der Empfänger' : 'So sieht das PDF aus')}</h2><div class="sheet"></div></section></div>`;
     document.querySelector('#save')?.addEventListener('click', () => (xr ? save(xml, 'application/xml', `${file}.xml`) : save(bytes, 'application/pdf', `${file}.pdf`)));
     done.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });
     done.scrollIntoView();
@@ -123,10 +124,10 @@ ${xr && routing(d.buyer.ref) && !routingOk(d.buyer.ref) ? '<p class="tax">Die Pr
     if (sheet) await pdf.draw(sheet);
   } catch (e) {
     console.warn(e);
-    $('#missing').textContent = 'Das hat nicht geklappt. Bitte laden Sie die Seite neu, Ihre Eingaben können Sie vorher kopieren.';
+    $('#missing').textContent = t('Das hat nicht geklappt. Bitte laden Sie die Seite neu, Ihre Eingaben können Sie vorher kopieren.');
   } finally {
     button.disabled = false;
-    button.textContent = 'Rechnung erstellen';
+    button.textContent = t('Rechnung erstellen');
   }
 }
 
@@ -185,12 +186,12 @@ $('#paid-files').addEventListener('change', async (e) => {
   if (last) for (const who of ['seller', 'buyer'] as const) if (!get(`${who}.name`)) for (const k of ['name', 'street', 'zip', 'city', 'taxNo', 'vatId', 'person', 'phone', 'mail'] as const) set(`${who}.${k}`, last[who][k]);
   if (last && !get('seller.iban')) account(last);
   if (last && !get('buyer.ref')) set('buyer.ref', last.buyerRef);
-  $('#from-paid').textContent = bad.length ? `Ohne Rechnungsdaten: ${bad.join(', ')}. Bitte von Hand eintragen.` : 'Übernommen.';
+  $('#from-paid').textContent = bad.length ? t('Ohne Rechnungsdaten: {list}. Bitte von Hand eintragen.', { list: bad.join(', ') }) : t('Übernommen.');
   live();
 });
 /** Anlagen */
 function attached() {
-  $('#attached').innerHTML = files.map((f, i) => `<li>${esc(f.name)} <small>${Math.max(1, Math.round(f.bytes.length / 1000)).toLocaleString('de-DE')} KB</small> <button type="button" class="drop-row" data-off="${i}" aria-label="${esc(f.name)} entfernen">Entfernen</button></li>`).join('');
+  $('#attached').innerHTML = files.map((f, i) => `<li>${esc(f.name)} <small>${Math.max(1, Math.round(f.bytes.length / 1000)).toLocaleString('de-DE')} KB</small> <button type="button" class="drop-row" data-off="${i}" aria-label="${esc(t('{name} entfernen', { name: f.name }))}">${t('Entfernen')}</button></li>`).join('');
 }
 $('#attach').addEventListener('change', async (e) => {
   const input = e.target as HTMLInputElement;
@@ -219,10 +220,10 @@ $('#template').addEventListener('change', async (e) => {
   if (!file) return;
   try {
     template(await invoice(file));
-    say.textContent = 'Übernommen. Bitte Nummer prüfen und das Leistungsdatum eintragen.';
+    say.textContent = t('Übernommen. Bitte Nummer prüfen und das Leistungsdatum eintragen.');
     field('from') instanceof HTMLElement && (field('from') as HTMLInputElement).focus();
   } catch {
-    say.textContent = 'In dieser Datei stecken keine Rechnungsdaten.';
+    say.textContent = t('In dieser Datei stecken keine Rechnungsdaten.');
   }
   input.value = '';
 });

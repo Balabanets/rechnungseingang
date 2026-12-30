@@ -1,4 +1,5 @@
 import type { Inspection } from './inspect.ts';
+import { both, say, type Said } from './lang.ts';
 import { meaning } from './meaning.ts';
 import type { Invoice } from './read.ts';
 
@@ -56,7 +57,7 @@ export function profile(v: Invoice) {
   const hit = PROFILES.find(([re]) => re.test(v.profile));
   return hit ? { name: hit[1] === 'ZUGFeRD EN 16931' && v.syntax === 'UBL' ? 'EN 16931' : hit[1], full: hit[2] } : { name: v.profile || 'ohne Angabe', full: null };
 }
-const TYPES: Record<string, string> = { 380: 'Rechnung', 381: 'Gutschrift', 384: 'Rechnungskorrektur', 389: 'Gutschrift durch den Kunden', 326: 'Abschlagsrechnung', 386: 'Anzahlungsrechnung', 875: 'Abschlagsrechnung', 876: 'Teilschlussrechnung', 877: 'Schlussrechnung' };
+export const TYPES: Record<string, string> = { 380: 'Rechnung', 381: 'Gutschrift', 384: 'Rechnungskorrektur', 389: 'Gutschrift durch den Kunden', 326: 'Abschlagsrechnung', 386: 'Anzahlungsrechnung', 875: 'Abschlagsrechnung', 876: 'Teilschlussrechnung', 877: 'Schlussrechnung' };
 export const typeName = (v: Invoice) => TYPES[v.type] ?? 'Rechnung';
 
 /** Bezeichnungen, aus denen niemand erkennt, was geliefert wurde (Abschnitt 14.5 Abs. 15 UStAE) */
@@ -66,89 +67,91 @@ const vague = (name: string) => VAGUE.test(name.toLowerCase().replace(/[.,:;!()�
 /** Abschläge und Anzahlungen: der Zeitpunkt der Leistung steht oft noch nicht fest */
 const EARLY = ['326', '386', '875'];
 
+/** Regel → was fehlt, als Meldung und für die Nachricht an den Lieferanten */
+export const NEED: Record<string, [text: string, what: string]> = {
+  'BR-02': ['Es fehlt die Rechnungsnummer.', 'die Rechnungsnummer'], 'BR-03': ['Es fehlt das Rechnungsdatum.', 'das Rechnungsdatum'], 'BR-04': ['Es fehlt die Art des Belegs.', 'die Art des Belegs'], 'BR-05': ['Es fehlt die Währung.', 'die Währung'],
+  'BR-06': ['Es fehlt der Name des Lieferanten.', 'der Name des Lieferanten'], 'BR-07': ['Es fehlt Ihr Name als Empfänger.', 'unser Name als Empfänger'], 'BR-09': ['Es fehlt das Land des Lieferanten.', 'das Land des Lieferanten'],
+  'BR-13': ['Es fehlt die Nettosumme.', 'die Nettosumme'], 'BR-14': ['Es fehlt die Bruttosumme.', 'die Bruttosumme'], 'BR-15': ['Es fehlt der Zahlbetrag.', 'der Zahlbetrag'],
+};
 export function check(v: Invoice, today = new Date().toISOString().slice(0, 10)): Finding[] {
   const out: Finding[] = [];
   const duty = (rule: string) => (rule === '§ 14 Abs. 5 UStG' ? 8 : Number(rule.match(/^§ 14 Abs\. 4 Nr\. (\d)/)?.[1]) || meaning(rule)?.duty);
-  const add = (level: Finding['level'], rule: string, text: string, ask?: string) => out.push({ level, rule, text, ask, duty: duty(rule) });
-  const error = (rule: string, text: string, ask?: string) => add('error', rule, text, ask);
-  const hint = (rule: string, text: string, ask?: string) => add('hint', rule, text, ask);
+  const add = (level: Finding['level'], rule: string, text: Said, ask?: string) => out.push({ level, rule, text: text.de, here: text.here, ask, duty: duty(rule) });
+  const error = (rule: string, text: Said, ask?: string) => add('error', rule, text, ask);
+  const hint = (rule: string, text: Said, ask?: string) => add('hint', rule, text, ask);
   /** Ein Verstoß gegen eine Regel der Norm wiegt nur schwer, wenn er eine Pflichtangabe trifft */
-  const norm = (rule: string, text: string, ask?: string) => add(duty(rule) ? 'error' : 'hint', rule, text, ask);
+  const norm = (rule: string, text: Said, ask?: string) => add(duty(rule) ? 'error' : 'hint', rule, text, ask);
   const cur = (n: number) => money(n, v.currency);
   const p = profile(v);
 
-  if (p.full === false) add('format', '§ 14 Abs. 1 UStG', `Das Profil „${p.name}“ enthält keine vollständige Rechnung und zählt nicht als E-Rechnung.`, `Bitte senden Sie die Rechnung im Profil EN 16931 oder als XRechnung. „${p.name}“ reicht nicht aus.`);
-  if (p.full === null) hint('BR-01', `Die Datei nennt kein bekanntes Profil (${p.name}).`);
+  if (p.full === false) add('format', '§ 14 Abs. 1 UStG', say('Das Profil „{name}“ enthält keine vollständige Rechnung und zählt nicht als E-Rechnung.', { name: p.name }), `Bitte senden Sie die Rechnung im Profil EN 16931 oder als XRechnung. „${p.name}“ reicht nicht aus.`);
+  if (p.full === null) hint('BR-01', say('Die Datei nennt kein bekanntes Profil ({name}).', { name: say(p.name) }));
 
   // Pflichtangaben
-  const need: [boolean, string, string][] = [
-    [!!v.number, 'BR-02', 'die Rechnungsnummer'], [!!v.date, 'BR-03', 'das Rechnungsdatum'], [!!v.type, 'BR-04', 'die Art des Belegs'], [!!v.currency, 'BR-05', 'die Währung'],
-    [!!v.seller.name, 'BR-06', 'der Name des Lieferanten'], [!!v.buyer.name, 'BR-07', 'Ihr Name als Empfänger'], [!!v.seller.country, 'BR-09', 'das Land des Lieferanten'],
-    [!!v.sum.net, 'BR-13', 'die Nettosumme'], [!!v.sum.gross, 'BR-14', 'die Bruttosumme'], [!!v.sum.due, 'BR-15', 'der Zahlbetrag'],
-  ];
-  for (const [ok, rule, what] of need) if (!ok) norm(rule, `Es fehlt ${what}.`, `Bitte ergänzen: In den Rechnungsdaten fehlt ${what}.`);
-  if (!v.lines.length && p.full !== false) error('BR-16', 'Es gibt keine einzige Position. Was geliefert wurde, steht nicht in den Daten.', 'In den Rechnungsdaten fehlen die Positionen.');
+  const given: Record<string, string> = { 'BR-02': v.number, 'BR-03': v.date, 'BR-04': v.type, 'BR-05': v.currency, 'BR-06': v.seller.name, 'BR-07': v.buyer.name, 'BR-09': v.seller.country, 'BR-13': v.sum.net, 'BR-14': v.sum.gross, 'BR-15': v.sum.due };
+  for (const [rule, [text, what]] of Object.entries(NEED)) if (!given[rule]) norm(rule, say(text), `Bitte ergänzen: In den Rechnungsdaten fehlt ${what}.`);
+  if (!v.lines.length && p.full !== false) error('BR-16', say('Es gibt keine einzige Position. Was geliefert wurde, steht nicht in den Daten.'), 'In den Rechnungsdaten fehlen die Positionen.');
   const full = (x: Invoice['seller']) => x.street && x.zip && x.city;
-  if (v.seller.name && !full(v.seller)) hint('§ 14 Abs. 4 Nr. 1 UStG', 'Die Anschrift des Lieferanten ist unvollständig.', 'Bitte tragen Sie Ihre vollständige Anschrift ein.');
-  if (v.buyer.name && !full(v.buyer)) hint('§ 14 Abs. 4 Nr. 1 UStG', 'Ihre Anschrift ist unvollständig.', 'Bitte tragen Sie unsere vollständige Anschrift ein.');
-  if (!v.seller.vatId && !v.seller.taxNo) error('§ 14 Abs. 4 Nr. 2 UStG', 'Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt.', 'In den Rechnungsdaten fehlt Ihre Steuernummer oder Umsatzsteuer-ID.');
-  else if (v.seller.vatId && !vatIdOk(v.seller.vatId)) error('BR-CO-09', `Die Umsatzsteuer-ID ${v.seller.vatId} kann nicht stimmen, die Prüfziffer passt nicht.`, `Ihre Umsatzsteuer-ID ${v.seller.vatId} ist ungültig.`);
-  if (!v.delivery && !EARLY.includes(v.type)) hint('§ 14 Abs. 4 Nr. 6 UStG', 'Der Zeitpunkt der Lieferung oder Leistung fehlt in den Daten.', 'Bitte geben Sie das Liefer- oder Leistungsdatum an.');
+  if (v.seller.name && !full(v.seller)) hint('§ 14 Abs. 4 Nr. 1 UStG', say('Die Anschrift des Lieferanten ist unvollständig.'), 'Bitte tragen Sie Ihre vollständige Anschrift ein.');
+  if (v.buyer.name && !full(v.buyer)) hint('§ 14 Abs. 4 Nr. 1 UStG', say('Ihre Anschrift ist unvollständig.'), 'Bitte tragen Sie unsere vollständige Anschrift ein.');
+  if (!v.seller.vatId && !v.seller.taxNo) error('§ 14 Abs. 4 Nr. 2 UStG', say('Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt.'), 'In den Rechnungsdaten fehlt Ihre Steuernummer oder Umsatzsteuer-ID.');
+  else if (v.seller.vatId && !vatIdOk(v.seller.vatId)) error('BR-CO-09', say('Die Umsatzsteuer-ID {id} kann nicht stimmen, die Prüfziffer passt nicht.', { id: v.seller.vatId }), `Ihre Umsatzsteuer-ID ${v.seller.vatId} ist ungültig.`);
+  if (!v.delivery && !EARLY.includes(v.type)) hint('§ 14 Abs. 4 Nr. 6 UStG', say('Der Zeitpunkt der Lieferung oder Leistung fehlt in den Daten.'), 'Bitte geben Sie das Liefer- oder Leistungsdatum an.');
 
   // Daten
-  for (const [name, d, rule] of [['Rechnungsdatum', v.date, 'BR-03'], ['Fälligkeit', v.due, 'BR-CO-25'], ['Lieferdatum', v.delivery, '§ 14 Abs. 4 Nr. 6 UStG']] as const) if (d && !safeDate(d)) norm(rule, `${name}: „${d}“ ist kein gültiges Datum.`, `Das ${name} „${d}“ ist kein gültiges Datum.`);
-  if (safeDate(v.date) && v.date > today) hint('Datum', `Das Rechnungsdatum ${day(v.date)} liegt in der Zukunft.`);
-  if (safeDate(v.due) && v.due < v.date) hint('Datum', `Fällig am ${day(v.due)}, also vor dem Rechnungsdatum.`);
-  if (cents(v.sum.due) > 0 && !v.due && !v.terms) norm('BR-CO-25', 'Es steht nirgends, bis wann zu zahlen ist.', 'Bitte geben Sie das Fälligkeitsdatum oder Zahlungsbedingungen an.');
+  for (const [name, d, rule] of [['Rechnungsdatum', v.date, 'BR-03'], ['Fälligkeit', v.due, 'BR-CO-25'], ['Lieferdatum', v.delivery, '§ 14 Abs. 4 Nr. 6 UStG']] as const) if (d && !safeDate(d)) norm(rule, say('{name}: „{date}“ ist kein gültiges Datum.', { name: say(name), date: d }), `Das ${name} „${d}“ ist kein gültiges Datum.`);
+  if (safeDate(v.date) && v.date > today) hint('Datum', say('Das Rechnungsdatum {date} liegt in der Zukunft.', { date: day(v.date) }));
+  if (safeDate(v.due) && v.due < v.date) hint('Datum', say('Fällig am {date}, also vor dem Rechnungsdatum.', { date: day(v.due) }));
+  if (cents(v.sum.due) > 0 && !v.due && !v.terms) norm('BR-CO-25', say('Es steht nirgends, bis wann zu zahlen ist.'), 'Bitte geben Sie das Fälligkeitsdatum oder Zahlungsbedingungen an.');
 
   // Rechnen
   const s = Object.fromEntries(Object.entries(v.sum).map(([k, x]) => [k, cents(x)])) as Record<keyof Invoice['sum'], number>;
   const bad = Object.entries(v.sum).filter(([, x]) => Number.isNaN(cents(x)));
-  if (bad.length) error('Format', `Ein Betrag ist nicht lesbar: „${bad[0][1]}“. Erlaubt sind nur Ziffern und ein Punkt.`, `Der Betrag „${bad[0][1]}“ ist falsch geschrieben.`);
+  if (bad.length) error('Format', say('Ein Betrag ist nicht lesbar: „{value}“. Erlaubt sind nur Ziffern und ein Punkt.', { value: bad[0][1] }), `Der Betrag „${bad[0][1]}“ ist falsch geschrieben.`);
   const total = (list: number[]) => list.reduce((a, b) => a + b, 0);
-  const same = (rule: string, a: number, b: number, what: string) => {
-    if (!Number.isNaN(a + b) && Math.abs(a - b) > 0) error(rule, `${what}: angegeben sind ${cur(a)}, nachgerechnet ${cur(b)}.`, `${what}: In den Daten stehen ${cur(a)}, richtig wären ${cur(b)}.`);
+  const same = (rule: string, a: number, b: number, what: Said) => {
+    if (!Number.isNaN(a + b) && Math.abs(a - b) > 0) error(rule, say('{what}: angegeben sind {a}, nachgerechnet {b}.', { what, a: cur(a), b: cur(b) }), `${what.de}: In den Daten stehen ${cur(a)}, richtig wären ${cur(b)}.`);
   };
   const counted = v.lines.filter((l) => l.counts);
-  if (counted.length) same('BR-CO-10', s.lines, total(counted.map((l) => cents(l.net))), 'Summe der Positionen');
-  same('BR-CO-11', s.allowances, total(v.extras.filter((e) => !e.charge).map((e) => cents(e.amount))), 'Summe der Nachlässe');
-  same('BR-CO-12', s.charges, total(v.extras.filter((e) => e.charge).map((e) => cents(e.amount))), 'Summe der Zuschläge');
-  if (v.sum.lines) same('BR-CO-13', s.net, s.lines - s.allowances + s.charges, 'Nettosumme');
-  if (v.vat.length) same('BR-CO-14', s.tax, total(v.vat.map((t) => cents(t.amount))), 'Umsatzsteuer');
-  if (v.sum.gross) same('BR-CO-15', s.gross, s.net + s.tax, 'Bruttosumme');
-  if (v.sum.due) same('BR-CO-16', s.due, s.gross - s.prepaid + s.rounding, 'Zahlbetrag');
+  if (counted.length) same('BR-CO-10', s.lines, total(counted.map((l) => cents(l.net))), say('Summe der Positionen'));
+  same('BR-CO-11', s.allowances, total(v.extras.filter((e) => !e.charge).map((e) => cents(e.amount))), say('Summe der Nachlässe'));
+  same('BR-CO-12', s.charges, total(v.extras.filter((e) => e.charge).map((e) => cents(e.amount))), say('Summe der Zuschläge'));
+  if (v.sum.lines) same('BR-CO-13', s.net, s.lines - s.allowances + s.charges, say('Nettosumme'));
+  if (v.vat.length) same('BR-CO-14', s.tax, total(v.vat.map((t) => cents(t.amount))), say('Umsatzsteuer'));
+  if (v.sum.gross) same('BR-CO-15', s.gross, s.net + s.tax, say('Bruttosumme'));
+  if (v.sum.due) same('BR-CO-16', s.due, s.gross - s.prepaid + s.rounding, say('Zahlbetrag'));
   // Endrechnung: die Steuer in den Abschlägen muss genannt sein, sonst wird sie zweimal ausgewiesen
   if (s.tax > 0 && s.prepaid > 0 && s.prepaid < s.gross && !v.files.length && !/abschl[aä]g|anzahlung|voraus|teil(zahlung|rechnung|betr[aä]g|entgelt)|akonto|a[- ]conto/i.test([...v.notes, v.terms, ...v.lines.map((l) => `${l.name} ${l.note}`)].join(' ')))
-    hint('§ 14 Abs. 5 UStG', `${cur(s.prepaid)} sind schon abgezogen. Waren das Abschläge mit eigener Rechnung, muss auch die Umsatzsteuer darin genannt sein. Hier steht dazu nichts.`, `Sie haben ${cur(s.prepaid)} abgezogen. Bitte nennen Sie zu jedem Abschlag Rechnungsnummer, Nettobetrag und Umsatzsteuer.`);
-  if (!v.vat.length && p.full !== false) error('BR-CO-18', 'Es fehlt die Aufstellung der Umsatzsteuer nach Steuersätzen.', 'In den Rechnungsdaten fehlt die Aufstellung der Umsatzsteuer.');
+    hint('§ 14 Abs. 5 UStG', say('{sum} sind schon abgezogen. Waren das Abschläge mit eigener Rechnung, muss auch die Umsatzsteuer darin genannt sein. Hier steht dazu nichts.', { sum: cur(s.prepaid) }), `Sie haben ${cur(s.prepaid)} abgezogen. Bitte nennen Sie zu jedem Abschlag Rechnungsnummer, Nettobetrag und Umsatzsteuer.`);
+  if (!v.vat.length && p.full !== false) error('BR-CO-18', say('Es fehlt die Aufstellung der Umsatzsteuer nach Steuersätzen.'), 'In den Rechnungsdaten fehlt die Aufstellung der Umsatzsteuer.');
   for (const t of v.vat) {
     const [base, rate] = [cents(t.base), Number(t.rate || 0)];
     const off = Math.abs(cents(t.amount) - Math.round((base * rate) / 100));
     // Wer je Position rundet, liegt am Ende ein paar Cent daneben
-    if (off > 1 && off <= Math.max(2, v.lines.length)) hint('Rundung', `Umsatzsteuer ${t.rate} %: ${off} Cent Abweichung beim Nachrechnen. Das kommt vor, wenn je Position gerundet wird.`);
-    else if (off > 1) error('BR-CO-17', `Umsatzsteuer ${t.rate} %: Aus ${cur(base)} ergeben sich ${cur(Math.round((base * rate) / 100))}, angegeben sind ${cur(cents(t.amount))}.`, `Die Umsatzsteuer zu ${t.rate} % ist falsch berechnet.`);
-    if (t.cat === 'S' && ![19, 7].includes(rate) && v.seller.country === 'DE') hint('Steuersatz', `${t.rate} % ist in Deutschland kein üblicher Steuersatz.`);
-    if ('EAEGKO'.includes(t.cat) && t.cat && !t.reason) hint(`BR-${t.cat === 'K' ? 'IC' : t.cat}-10`, 'Eine Position ist ohne Umsatzsteuer, der Grund dafür fehlt.', 'Bitte nennen Sie den Grund für die Steuerbefreiung.');
-    if (t.cat === 'AE') hint('§ 13b UStG', 'Die Steuerschuld geht auf Sie über: Sie melden und zahlen die Umsatzsteuer selbst.');
+    if (off > 1 && off <= Math.max(2, v.lines.length)) hint('Rundung', say('Umsatzsteuer {rate} %: {off} Cent Abweichung beim Nachrechnen. Das kommt vor, wenn je Position gerundet wird.', { rate: t.rate, off }));
+    else if (off > 1) error('BR-CO-17', say('Umsatzsteuer {rate} %: Aus {base} ergeben sich {right}, angegeben sind {given}.', { rate: t.rate, base: cur(base), right: cur(Math.round((base * rate) / 100)), given: cur(cents(t.amount)) }), `Die Umsatzsteuer zu ${t.rate} % ist falsch berechnet.`);
+    if (t.cat === 'S' && ![19, 7].includes(rate) && v.seller.country === 'DE') hint('Steuersatz', say('{rate} % ist in Deutschland kein üblicher Steuersatz.', { rate: t.rate }));
+    if ('EAEGKO'.includes(t.cat) && t.cat && !t.reason) hint(`BR-${t.cat === 'K' ? 'IC' : t.cat}-10`, say('Eine Position ist ohne Umsatzsteuer, der Grund dafür fehlt.'), 'Bitte nennen Sie den Grund für die Steuerbefreiung.');
+    if (t.cat === 'AE') hint('§ 13b UStG', say('Die Steuerschuld geht auf Sie über: Sie melden und zahlen die Umsatzsteuer selbst.'));
     const lines = counted.filter((l) => l.cat === t.cat && Number(l.rate || 0) === rate);
-    if (v.lines.length && !v.extras.length && lines.length) same('BR-S-08', base, total(lines.map((l) => cents(l.net))), `Grundlage für ${t.rate || 0} % Umsatzsteuer`);
+    if (v.lines.length && !v.extras.length && lines.length) same('BR-S-08', base, total(lines.map((l) => cents(l.net))), say('Grundlage für {rate} % Umsatzsteuer', { rate: t.rate || 0 }));
   }
   v.lines.forEach((l, i) => {
     const n = l.id || String(i + 1);
-    if (l.name && !l.note && vague(l.name)) hint('§ 14 Abs. 4 Nr. 5 UStG', `Position ${n} heißt nur „${l.name}“. Man muss erkennen, was geliefert oder geleistet wurde, und ein Verweis auf andere Unterlagen genügt nicht.`, `Position ${n} heißt nur „${l.name}“. Bitte schreiben Sie in die Rechnungsdaten, was Sie geliefert oder geleistet haben.`);
-    if (!l.name) norm('BR-25', `Position ${n} hat keine Bezeichnung.`, `Position ${n} hat keine Bezeichnung.`);
-    if (!l.qty) norm('BR-22', `Position ${n} hat keine Menge.`, `Position ${n} hat keine Menge.`);
+    if (l.name && !l.note && vague(l.name)) hint('§ 14 Abs. 4 Nr. 5 UStG', say('Position {n} heißt nur „{name}“. Man muss erkennen, was geliefert oder geleistet wurde, und ein Verweis auf andere Unterlagen genügt nicht.', { n, name: l.name }), `Position ${n} heißt nur „${l.name}“. Bitte schreiben Sie in die Rechnungsdaten, was Sie geliefert oder geleistet haben.`);
+    if (!l.name) norm('BR-25', say('Position {n} hat keine Bezeichnung.', { n }), `Position ${n} hat keine Bezeichnung.`);
+    if (!l.qty) norm('BR-22', say('Position {n} hat keine Menge.', { n }), `Position ${n} hat keine Menge.`);
     const [q, price, per] = [Number(l.qty), Number(l.price), Number(l.base || 1) || 1];
-    if (l.qty && l.price && Math.abs(cents(l.net) - Math.round(((q * price) / per) * 100)) > 2) hint('Position', `Position ${n}: ${l.qty.replace('.', ',')} mal ${money(Math.round(price * 100), v.currency)} ergibt nicht ${money(l.net, v.currency)}. Vielleicht ist ein Rabatt eingerechnet.`);
+    if (l.qty && l.price && Math.abs(cents(l.net) - Math.round(((q * price) / per) * 100)) > 2) hint('Position', say('Position {n}: {qty} mal {price} ergibt nicht {net}. Vielleicht ist ein Rabatt eingerechnet.', { n, qty: l.qty.replace('.', ','), price: money(Math.round(price * 100), v.currency), net: money(l.net, v.currency) }));
   });
 
-  for (const f of v.files) if (f.link && !f.data) hint('Anlage', `Die Anlage „${f.name}“ ist nur ein Verweis ins Internet: ${f.link}. Speichern Sie die Datei mit der Rechnung, und nur, wenn Sie dem Absender trauen. Pflichtangaben dürfen nicht allein dort stehen.`, `Die Anlage „${f.name}“ ist nur ein Verweis ins Internet. Bitte betten Sie die Datei in die Rechnung ein.`);
+  for (const f of v.files) if (f.link && !f.data) hint('Anlage', say('Die Anlage „{name}“ ist nur ein Verweis ins Internet: {link}. Speichern Sie die Datei mit der Rechnung, und nur, wenn Sie dem Absender trauen. Pflichtangaben dürfen nicht allein dort stehen.', { name: f.name, link: f.link }), `Die Anlage „${f.name}“ ist nur ein Verweis ins Internet. Bitte betten Sie die Datei in die Rechnung ein.`);
 
   // Zahlung
   const transfer = ['30', '58', '42'].includes(v.pay.code);
-  if (v.pay.iban && !ibanOk(v.pay.iban)) error('IBAN', `Die IBAN ${v.pay.iban} ist ungültig, die Prüfziffer passt nicht.`, 'Die angegebene IBAN ist ungültig.');
-  if (transfer && !v.pay.iban) norm('BR-61', 'Überweisung ist verlangt, aber es steht keine IBAN in den Daten.', 'In den Rechnungsdaten fehlt die IBAN.');
-  if (v.currency && v.currency !== 'EUR') hint('Währung', `Der Betrag ist in ${v.currency} angegeben, nicht in Euro.`);
+  if (v.pay.iban && !ibanOk(v.pay.iban)) error('IBAN', say('Die IBAN {iban} ist ungültig, die Prüfziffer passt nicht.', { iban: v.pay.iban }), 'Die angegebene IBAN ist ungültig.');
+  if (transfer && !v.pay.iban) norm('BR-61', say('Überweisung ist verlangt, aber es steht keine IBAN in den Daten.'), 'In den Rechnungsdaten fehlt die IBAN.');
+  if (v.currency && v.currency !== 'EUR') hint('Währung', say('Der Betrag ist in {currency} angegeben, nicht in Euro.', { currency: v.currency }));
   return out;
 }
 
@@ -163,21 +166,25 @@ export function withOfficial(own: Finding[], ins: Inspection, v: Invoice): { fin
   const known = new Set(own.map((f) => f.rule));
   const covered = (id: string) => known.has(id) || COVERS.some(([rule, re]) => known.has(rule) && re.test(id));
   const extended = /extended/i.test(v.profile);
-  const out: Finding[] = ins.format.length ? [{ level: 'format', rule: 'Schema', text: `Die Datei hält das vorgeschriebene Format nicht ein. ${ins.format[0]}${ins.format.length > 1 ? ` Dazu ${ins.format.length - 1} weitere Stellen.` : ''}`, ask: `Ihre Datei verletzt das vorgeschriebene Format: ${ins.format.slice(0, 5).join(' ')}` }] : [];
+  const out: Finding[] = [];
+  if (ins.format.length) {
+    const text = both(say('Die Datei hält das vorgeschriebene Format nicht ein.'), ins.format[0], ...(ins.format.length > 1 ? [say('Dazu {n} weitere Stellen.', { n: ins.format.length - 1 })] : []));
+    out.push({ level: 'format', rule: 'Schema', text: text.de, here: text.here, ask: `Ihre Datei verletzt das vorgeschriebene Format: ${ins.format.slice(0, 5).map((x) => x.de).join(' ')}` });
+  }
   let quiet = 0;
   const count = Map.groupBy(ins.violations, (x) => x.id);
   for (const [id, hits] of count) {
     if (covered(id)) continue;
     const m = meaning(id);
     if (hits[0].flag !== 'fatal' && !(m && /^BR-(DE|TMP)-/.test(id))) { quiet++; continue; }
-    const more = hits.length > 1 ? ` (${hits.length}-mal)` : '';
-    out.push({ level: m?.duty && hits[0].flag === 'fatal' && !extended ? 'error' : 'hint', rule: id, text: `${m?.text ?? hits[0].text}${more}`, ask: m ? `${m.text} ${m.fix}` : hits[0].text, duty: m?.duty });
+    const more = hits.length > 1 ? say(' ({n}-mal)', { n: hits.length }) : say('');
+    out.push({ level: m?.duty && hits[0].flag === 'fatal' && !extended ? 'error' : 'hint', rule: id, text: `${m?.text ?? hits[0].text}${more.de}`, here: `${m?.here ?? hits[0].text}${more.here}`, ask: m ? `${m.text} ${m.fix}` : hits[0].text, duty: m?.duty });
   }
   return { findings: [...own, ...out], quiet };
 }
 
 /** Bei kleinen Beträgen (§ 33 UStDV) und Kleinunternehmern (§ 34a UStDV) schreibt das Gesetz weniger vor */
-const LESS: [(v: Invoice) => boolean, string, number[]][] = [
+export const LESS: [(v: Invoice) => boolean, string, number[]][] = [
   [(v) => v.currency === 'EUR' && Math.abs(cents(v.sum.gross)) <= 25000, 'Bei Rechnungen bis 250 € ist das nicht vorgeschrieben (§ 33 UStDV).', [2, 4, 6]],
   [(v) => v.vat.length > 0 && v.vat.every((t) => t.cat === 'E' && /§\s*19|kleinunternehmer/i.test(`${t.reason} ${v.notes.join(' ')}`)), 'Bei Kleinunternehmern ist das nicht vorgeschrieben (§ 34a UStDV).', [4, 6]],
 ];
@@ -186,7 +193,7 @@ export function relax(findings: Finding[], v: Invoice): Finding[] {
   const rule = (duty?: number) => LESS.find(([applies, , duties]) => duty && duties.includes(duty) && applies(v));
   return findings.map((f) => {
     const hit = /fehlt/.test(f.text) ? rule(f.duty) : undefined;
-    return hit ? { ...f, level: f.level === 'error' ? 'hint' : f.level, text: `${f.text} ${hit[1]}`, duty: undefined } : f;
+    return hit ? { ...f, level: f.level === 'error' ? 'hint' : f.level, text: `${f.text} ${hit[1]}`, here: `${f.here ?? f.text} ${say(hit[1]).here}`, duty: undefined } : f;
   });
 }
 
@@ -236,7 +243,9 @@ export const spaced = (iban: string) => iban.replace(/\s/g, '').replace(/(.{4})(
 /** Abweichungen als Befunde. Eine andere IBAN ist das übliche Zeichen für eine manipulierte Rechnung. */
 export const mismatches = (pairs: Pair[]): Finding[] => pairs.flatMap<Finding>((p) => {
   if (p.state === 'same') return [];
-  if (p.label === 'IBAN' && p.state === 'differs') return [{ level: 'error', rule: 'PDF und Daten', text: `Zwei verschiedene Bankverbindungen: Im PDF steht ${p.pdf}, in den Daten ${p.data}. So sehen gefälschte Rechnungen aus. Rufen Sie den Lieferanten unter einer Nummer an, die Sie schon kennen, nicht unter der aus dieser Rechnung.` }];
-  if (p.state === 'differs') return [{ level: 'error', rule: 'PDF und Daten', text: `${p.label}: Im PDF steht ${p.pdf}, in den Daten ${p.data}. Für das Finanzamt zählen die Daten.`, ask: `${p.label}: Im PDF steht ${p.pdf}, in den Rechnungsdaten ${p.data}. Bitte senden Sie eine Rechnung, in der beides übereinstimmt.` }];
-  return [{ level: 'hint', rule: 'PDF und Daten', text: `${p.label} ${p.data} habe ich im PDF nicht gefunden. Bitte selbst vergleichen.` }];
+  const values = { label: say(p.label), pdf: p.pdf, data: p.data };
+  const found = (level: Finding['level'], text: Said, ask?: string): Finding[] => [{ level, rule: 'PDF und Daten', text: text.de, here: text.here, ask }];
+  if (p.label === 'IBAN' && p.state === 'differs') return found('error', say('Zwei verschiedene Bankverbindungen: Im PDF steht {pdf}, in den Daten {data}. So sehen gefälschte Rechnungen aus. Rufen Sie den Lieferanten unter einer Nummer an, die Sie schon kennen, nicht unter der aus dieser Rechnung.', values));
+  if (p.state === 'differs') return found('error', say('{label}: Im PDF steht {pdf}, in den Daten {data}. Für das Finanzamt zählen die Daten.', values), `${p.label}: Im PDF steht ${p.pdf}, in den Rechnungsdaten ${p.data}. Bitte senden Sie eine Rechnung, in der beides übereinstimmt.`);
+  return found('hint', say('{label} {data} habe ich im PDF nicht gefunden. Bitte selbst vergleichen.', values));
 });

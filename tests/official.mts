@@ -21,8 +21,8 @@ assert.deepEqual((await run(cii({ ...good, profile: 'urn:factur-x.eu:1p0:minimum
 const rounding = cii({ ...good, items: [{ name: 'Heft', qty: 1, unit: 'H87', price: 314.86 }], rate: 7 }).replace('<ram:TaxTotalAmount', '<ram:TaxTotalAmount').replace('<ram:GrandTotalAmount>336.90', '<ram:RoundingAmount>0.01</ram:RoundingAmount><ram:GrandTotalAmount>336.9').replace('<ram:DuePayableAmount>336.90', '<ram:DuePayableAmount>336.91');
 assert.deepEqual(await run(rounding), { format: [], fatal: [], ran: ['Schema', 'EN 16931'] });
 const broken = await run(cii(good).replace('<ram:ID>A-1', '<ram:Quatsch/><ram:ID>A-1').replace('>19.99<', '>neunzehn<'));
-assert.match(broken.format[0], /^Das Feld Quatsch steht an der falschen Stelle/);
-assert.match(broken.format[1], /„neunzehn“, das ist keine Zahl/);
+assert.match(broken.format[0].de, /^Das Feld Quatsch steht an der falschen Stelle/);
+assert.match(broken.format[1].de, /„neunzehn“, das ist keine Zahl/);
 console.log('✓ Amtliche Regeln: eigene Fälle');
 
 const folder = process.argv[2];
@@ -30,7 +30,7 @@ if (folder) {
   const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : /\.xml$/i.test(e.name) ? [`${d}/${e.name}`] : []));
   const list = files(folder).filter((f) => /<([\w-]+:)?(CrossIndustryInvoice|Invoice|CreditNote)[\s>]/.test(fs.readFileSync(f, 'utf8')));
   const bad: string[] = [];
-  for (const f of list) { const r = await run(fs.readFileSync(f, 'utf8')); if (r.format.length || r.fatal.length) bad.push(`${f}: ${r.format} ${r.fatal}`); }
+  for (const f of list) { const r = await run(fs.readFileSync(f, 'utf8')); if (r.format.length || r.fatal.length) bad.push(`${f}: ${r.format.map((x) => x.de)} ${r.fatal}`); }
   assert.deepEqual(bad, []);
   console.log(`✓ ${list.length} amtliche Testrechnungen ohne Befund`);
 }

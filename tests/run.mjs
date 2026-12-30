@@ -272,7 +272,7 @@ try {
   // jeder interne Verweis muss ankommen
   const dead = new Set();
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : e.name.endsWith('.html') ? [`${d}/${e.name}`] : []));
-  for (const file of walk('dist')) for (const [, href] of fs.readFileSync(file, 'utf8').matchAll(/(?:href|src)="([^"#]+)"/g)) {
+  for (const file of walk('dist')) for (const [, href] of fs.readFileSync(file, 'utf8').matchAll(/(?:href|src)="([^"#?]+)(?:\?v=\w+)?"/g)) {
     if (/^(https?|mailto):/.test(href)) continue;
     const to = href.startsWith('/') ? path.join('dist', href) : path.join(path.dirname(file), href);
     if (!fs.existsSync(/[\\/]$/.test(to) || href === '..' ? path.join(to, 'index.html') : to)) dead.add(`${file} → ${href}`);

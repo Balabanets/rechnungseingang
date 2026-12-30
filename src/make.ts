@@ -1,5 +1,6 @@
 /** Aus einem Entwurf wird eine Rechnung: rechnen, auf Vollständigkeit prüfen, als CII schreiben (ZUGFeRD EN 16931 oder XRechnung). */
 import { day, ibanOk, vatIdOk } from './check.ts';
+import { t as translate } from './lang.ts';
 
 export type Item = { name: string; qty: string; unit: string; price: string; rate: string };
 /** Abschlag, der in der Schlussrechnung abgezogen wird */
@@ -139,7 +140,7 @@ export function problems(d: Draft): Problem[] {
       if (d.mode === 'normal' && !(num(p.tax) !== null && num(p.tax)! >= 0n)) no(`paid.${n}.tax`, 'Umsatzsteuer eintragen.');
     });
   }
-  for (const f of d.files) if (!mime(f.name)) no('files', `„${f.name}“ darf keine Anlage sein. Erlaubt sind PDF, PNG, JPG, CSV, XLSX und ODS.`);
+  for (const f of d.files) if (!mime(f.name)) no('files', translate('„{name}“ darf keine Anlage sein. Erlaubt sind PDF, PNG, JPG, CSV, XLSX und ODS.', { name: f.name }));
   if (d.files.reduce((a, f) => a + f.bytes.length, 0) > LIMIT) no('files', 'Alle Anlagen zusammen dürfen höchstens 5 MB groß sein, sonst weisen viele Postfächer die Rechnung ab.');
   if (!d.items.length) no('items', 'Mindestens eine Position eintragen.');
   d.items.forEach((i, n) => {

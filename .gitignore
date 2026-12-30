@@ -2,3 +2,4 @@ node_modules/
 dist/
 shots/
 .gen/
+texts/fehlt.json

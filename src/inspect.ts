@@ -1,10 +1,11 @@
 import { DOMParser } from '@xmldom/xmldom';
 import type { Levels, RuleSet } from '../rules/compile.ts';
+import type { Said } from './lang.ts';
 import { validate, type Violation } from './official.ts';
 import { checkSchema, type Schemas } from './schema.ts';
 
 /** Ergebnis der amtlichen Prüfung. `format`: Formatfehler. `ran`: welche Regelwerke gelaufen sind. */
-export type Inspection = { format: string[]; violations: Violation[]; ran: string[] };
+export type Inspection = { format: Said[]; violations: Violation[]; ran: string[] };
 type Load = <T>(name: string) => Promise<T>;
 
 /** Prüft nach Schema, EN 16931 und bei einer XRechnung nach deren Regeln, mit den Schweregraden der KoSIT */

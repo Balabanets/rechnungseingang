@@ -35,8 +35,7 @@ export function tax(e: Entry): Said | null {
   if (!e.invoice) return null;
   const duties = [...new Set(e.findings.flatMap((f) => (f.duty && f.level === 'error' ? [f.duty] : [])))].sort().map((d) => say(DUTIES[d]));
   if (duties.length) {
-    const list = (k: keyof Said) => say('Betroffene Pflichtangaben nach § 14 Abs. 4 UStG: {list}. Ohne Berichtigung ist der Vorsteuerabzug gefährdet.', { list: duties.map((d) => d[k]).join('; ') })[k];
-    return { de: list('de'), here: list('here') };
+    return say('Betroffene Pflichtangaben nach § 14 Abs. 4 UStG: {list}. Ohne Berichtigung ist der Vorsteuerabzug gefährdet.', { list: { de: duties.map((d) => d.de).join('; '), here: duties.map((d) => d.here).join('; ') } });
   }
   if (has(e, 'format')) return say('Umsatzsteuerlich zählt die Datei als „sonstige Rechnung“. Ist der Lieferant schon zur E-Rechnung verpflichtet, fordern Sie eine richtige an, sonst ist der Vorsteuerabzug gefährdet.');
   if (has(e, 'error') || !e.findings.length) return null;

@@ -1,4 +1,5 @@
 /** Dateien erkennen, speichern und die Schrift für PDF-Dateien holen */
+import { asset } from './asset.ts';
 import type { Fonts } from './sheet.ts';
 
 /** Was für eine Datei das ist, sagt der Inhalt. Der Name entscheidet nur, wo Office-Dateien denselben Anfang haben. */
@@ -18,5 +19,5 @@ export function save(content: Uint8Array | string, type: string, name: string) {
 }
 /** Ohne Zeichen, die Windows oder macOS nicht mögen, und ohne Pfad */
 export const safeName = (s: string, otherwise: string) => s.replace(/[^\p{L}\p{N}._ -]+/gu, '-').replace(/^[.\s-]+|[.\s-]+$/g, '').slice(0, 120) || otherwise;
-const font = async (name: string) => new Uint8Array(await (await fetch(new URL(`fonts/${name}.ttf`, import.meta.url))).arrayBuffer());
+const font = async (name: string) => new Uint8Array(await (await fetch(asset(`fonts/${name}.ttf`))).arrayBuffer());
 export const fonts = async (): Promise<Fonts> => { const [regular, bold] = await Promise.all([font('sans-400'), font('sans-600')]); return { regular, bold }; };

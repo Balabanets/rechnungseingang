@@ -31,6 +31,8 @@ E-Rechnungen prüfen und schreiben, vollständig im Browser. Es gibt keinen Serv
 - Fristen, Pflichtangaben und ihre Felder, Fragen aus der Praxis, Besonderheiten im Handwerk
 - Prüfziffer und Aufbau einer Leitweg-ID
 
+**Deutsch, Englisch, Russisch**: Alle Seiten außer `/einbinden/` und `/lizenzen/` gibt es auch unter `/en/` und `/ru/`. Rechnung, Prüfbericht, Tabelle und die Nachricht an den Lieferanten bleiben immer deutsch.
+
 **Ohne Internet**: Auf Wunsch legt der Browser alle Programmdateien bei sich ab (`src/sw.js`). Ohne diesen Klick, das Merkbuch oder „Meine Firma merken“ speichert die Website nichts.
 
 ## Was es nicht kann
@@ -44,6 +46,7 @@ Es archiviert nichts, ersetzt keine Steuerberatung und stellt keinen amtlichen P
 | `rules/` | amtliche Regeln, ihre Übersetzung in Daten und die Rechenmaschine dafür |
 | `src/` | Lesen, Prüfen, Schreiben, Oberfläche |
 | `site/` | Texte und Seiten, daraus baut `build.mjs` das Verzeichnis `dist/` |
+| `texts/` | Übersetzungen, je Sprache eine Datei: deutscher Text → Übersetzung |
 | `tests/` | amtliche Fälle, selbst geschriebene Rechnungen, Oberfläche, Merkbuch und E-Mails in Chrome |
 
 ```sh
@@ -54,5 +57,7 @@ docker compose up -d --build    # http://127.0.0.1:3060
 node site/preview.mjs           # nur bei neuem Text: Vorschaubild für geteilte Links
 node tests/online.mjs           # veröffentlichte Seite von außen prüfen
 ```
+
+Ein geänderter oder neuer deutscher Text braucht eine Übersetzung in `texts/en.json` und `texts/ru.json`. Fehlt eine, bricht der Bau ab und `texts/fehlt.json` nennt sie.
 
 Neue Fassung der Regeln: siehe `rules/README.md`. Die Beispielrechnungen erzeugt `samples.ts`, Firmen, Konten und Steuernummern darin sind erfunden.

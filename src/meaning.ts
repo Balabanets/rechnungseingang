@@ -1,15 +1,18 @@
+import { say } from './lang.ts';
+
 /**
  * Was eine amtliche Regel für den Empfänger bedeutet.
  * `duty`: Nummer der Pflichtangabe in § 14 Abs. 4 UStG, die betroffen ist. Fehlt sie, ist der Fehler technisch: Nach den
  * BMF-Schreiben vom 15.10.2025 und 15.10.2026 bleibt die Datei eine E-Rechnung, und die Vorsteuer hängt nicht daran.
  */
-export type Meaning = { text: string; fix: string; duty?: number };
+/** `here` und `hereFix`: dasselbe in der Sprache der Seite */
+export type Meaning = { text: string; fix: string; here: string; hereFix: string; duty?: number };
 export const DUTIES: Record<number, string> = {
   1: 'Name und Anschrift beider Seiten', 2: 'Steuernummer oder Umsatzsteuer-ID', 3: 'Ausstellungsdatum', 4: 'Rechnungsnummer', 5: 'Menge und Art der Leistung',
   6: 'Zeitpunkt der Leistung', 7: 'Entgelt nach Steuersätzen', 8: 'Steuersatz, Steuerbetrag oder Grund der Befreiung',
 };
 
-const M: Record<string, [string, string, number?]> = {
+export const M: Record<string, [string, string, number?]> = {
   'BR-01': ['Die Datei nennt nicht, nach welchem Standard sie geschrieben ist.', 'Kennung des Standards eintragen (BT-24), zum Beispiel die der XRechnung.'],
   'BR-02': ['Die Rechnungsnummer fehlt.', 'Rechnungsnummer eintragen (BT-1).', 4],
   'BR-03': ['Das Rechnungsdatum fehlt.', 'Ausstellungsdatum eintragen (BT-2).', 3],
@@ -147,23 +150,23 @@ const M: Record<string, [string, string, number?]> = {
 };
 
 /** Für jede Umsatzsteuerart gibt es dieselben zehn Regeln */
-const KINDS: Record<string, string> = {
+export const KINDS: Record<string, string> = {
   S: 'mit Umsatzsteuer', Z: 'mit Nullsatz', E: 'steuerfrei', AE: 'mit Umkehr der Steuerschuld (§ 13b UStG)', IC: 'als Lieferung in einen anderen EU-Staat', G: 'als Ausfuhr', O: 'ohne Umsatzsteuer', IG: 'mit kanarischer Steuer IGIC', IP: 'mit Steuer IPSI (Ceuta, Melilla)',
 };
-function family(kind: string, n: number): [string, string, number?] | null {
-  const name = KINDS[kind];
+/** `{kind}` steht für die Bezeichnung aus KINDS */
+export function family(kind: string, n: number): [string, string, number?] | null {
   const taxed = 'S IG IP'.split(' ').includes(kind);
-  if (n === 1) return [`Eine Position ist ${name} angegeben, in der Steueraufstellung fehlt die passende Zeile.`, 'Zeile für diese Umsatzsteuerart in der Steueraufstellung ergänzen (BG-23).', 8];
+  if (n === 1) return ['Eine Position ist {kind} angegeben, in der Steueraufstellung fehlt die passende Zeile.', 'Zeile für diese Umsatzsteuerart in der Steueraufstellung ergänzen (BG-23).', 8];
   if (n >= 2 && n <= 4) {
     if (kind === 'O') return ['Ohne Umsatzsteuer abgerechnet, trotzdem steht eine Umsatzsteuer-ID in den Daten.', 'Umsatzsteuer-ID weglassen und die Steuernummer angeben (BT-32).'];
     return kind === 'AE' || kind === 'IC'
-      ? [`Es wird ${name} abgerechnet, dafür fehlt die Umsatzsteuer-ID einer der beiden Seiten.`, 'Umsatzsteuer-ID von Lieferant und Kunde eintragen (BT-31, BT-48).', 2]
+      ? ['Es wird {kind} abgerechnet, dafür fehlt die Umsatzsteuer-ID einer der beiden Seiten.', 'Umsatzsteuer-ID von Lieferant und Kunde eintragen (BT-31, BT-48).', 2]
       : ['Steuernummer oder Umsatzsteuer-ID des Lieferanten fehlt.', 'Umsatzsteuer-ID (BT-31) oder Steuernummer (BT-32) eintragen.', 2];
   }
-  if (n >= 5 && n <= 7) return taxed ? [`Eine Position ist ${name} angegeben, aber der Steuersatz fehlt oder ist null.`, 'Steuersatz eintragen (BT-152), in Deutschland meist 19 oder 7.', 8] : [`Eine Position ist ${name} angegeben, aber mit einem Steuersatz versehen.`, kind === 'O' ? 'Steuersatz weglassen (BT-152).' : 'Steuersatz auf 0 setzen (BT-152).', 8];
+  if (n >= 5 && n <= 7) return taxed ? ['Eine Position ist {kind} angegeben, aber der Steuersatz fehlt oder ist null.', 'Steuersatz eintragen (BT-152), in Deutschland meist 19 oder 7.', 8] : ['Eine Position ist {kind} angegeben, aber mit einem Steuersatz versehen.', kind === 'O' ? 'Steuersatz weglassen (BT-152).' : 'Steuersatz auf 0 setzen (BT-152).', 8];
   if (n === 8) return ['Die Grundlage der Umsatzsteuer passt nicht zu den Positionen.', 'Nettobeträge je Steuersatz neu addieren (BT-116).', 7];
-  if (n === 9) return [taxed ? 'Der Steuerbetrag passt nicht zum Steuersatz.' : `Es wird ${name} abgerechnet, trotzdem ist ein Steuerbetrag angegeben.`, taxed ? 'Steuerbetrag neu berechnen (BT-117).' : 'Steuerbetrag auf 0 setzen (BT-117).', 8];
-  if (n === 10) return taxed || kind === 'Z' ? ['Es ist ein Befreiungsgrund angegeben, obwohl keine Befreiung gilt.', 'Befreiungsgrund weglassen (BT-120, BT-121).'] : [`Es wird ${name} abgerechnet, aber der Grund dafür fehlt.`, 'Grund der Befreiung eintragen (BT-120), zum Beispiel „Steuerfrei nach § 19 UStG“.', 8];
+  if (n === 9) return [taxed ? 'Der Steuerbetrag passt nicht zum Steuersatz.' : 'Es wird {kind} abgerechnet, trotzdem ist ein Steuerbetrag angegeben.', taxed ? 'Steuerbetrag neu berechnen (BT-117).' : 'Steuerbetrag auf 0 setzen (BT-117).', 8];
+  if (n === 10) return taxed || kind === 'Z' ? ['Es ist ein Befreiungsgrund angegeben, obwohl keine Befreiung gilt.', 'Befreiungsgrund weglassen (BT-120, BT-121).'] : ['Es wird {kind} abgerechnet, aber der Grund dafür fehlt.', 'Grund der Befreiung eintragen (BT-120), zum Beispiel „Steuerfrei nach § 19 UStG“.', 8];
   if (kind === 'IC' && n === 11) return ['Bei der Lieferung in einen anderen EU-Staat fehlt der Zeitpunkt.', 'Lieferdatum oder Zeitraum eintragen (BT-72, BG-14).', 6];
   if (kind === 'IC' && n === 12) return ['Bei der Lieferung in einen anderen EU-Staat fehlt das Zielland.', 'Land der Lieferanschrift eintragen (BT-80).'];
   if (kind === 'O') return ['Leistungen ohne Umsatzsteuer sind mit anderen Umsatzsteuerarten vermischt.', 'Getrennte Rechnungen schreiben oder die Umsatzsteuerart berichtigen.', 8];
@@ -171,7 +174,7 @@ function family(kind: string, n: number): [string, string, number?] | null {
 }
 
 /** Ein Verstoß gegen eine Schreibregel des Formats, ohne eigene Erklärung */
-const GROUPS: [RegExp, string, string][] = [
+export const GROUPS: [RegExp, string, string][] = [
   [/^BR-DEC-/, 'Ein Betrag hat mehr als zwei Nachkommastellen.', 'Beträge auf zwei Stellen runden. Nur Einzelpreise dürfen mehr haben.'],
   [/^BR-CL-/, 'Ein Feld enthält einen Code, den die Norm nicht kennt.', 'Code aus der zugehörigen Liste verwenden.'],
   [/^(UBL-CR|CII-SR|UBL-SR|CII-DT|UBL-DT)-/, 'Ein Feld steht an einer Stelle oder in einer Anzahl, die die Norm nicht vorsieht.', 'Feld weglassen oder nur einmal angeben.'],
@@ -183,6 +186,8 @@ const GROUPS: [RegExp, string, string][] = [
 export function meaning(id: string): Meaning | null {
   const m = id.match(/^BR-(AE|IC|IG|IP|S|Z|E|G|O)-(\d+)$/);
   const hit = M[id] ?? (m && family(m[1], Number(m[2]))) ?? GROUPS.find(([re]) => re.test(id))?.slice(1) as [string, string] | undefined;
-  return hit ? { text: hit[0], fix: hit[1], ...(hit[2] && { duty: hit[2] as number }) } : null;
+  if (!hit) return null;
+  const [text, fix] = [hit[0], hit[1]].map((x) => say(x, m ? { kind: say(KINDS[m[1]]) } : {}));
+  return { text: text.de, fix: fix.de, here: text.here, hereFix: fix.here, ...(hit[2] && { duty: hit[2] as number }) };
 }
 export const explained = Object.keys(M);

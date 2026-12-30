@@ -200,7 +200,7 @@ ${sources([
 </article></main>`,
 };
 const embed: Page = {
-  path: 'einbinden/', title: 'E-Rechnungen prüfen auf der eigenen Website: Prüfung kostenlos einbinden', script: 'embed.js',
+  path: 'einbinden/', title: 'E-Rechnungen prüfen auf der eigenen Website: Prüfung kostenlos einbinden', script: 'embed.js', german: true,
   description: 'Für Steuerberater, Innungen und Verbände: Ihre Mandanten und Mitglieder prüfen E-Rechnungen direkt auf Ihrer Website. Kostenlos, ohne Vertrag, die Dateien bleiben im Browser.',
   body: `${head('Die Prüfung auf Ihrer Website', '<p>Ihre Mandanten oder Mitglieder prüfen E-Rechnungen direkt bei Ihnen. Kostenlos und ohne Vertrag.</p><p><strong>Die Dateien verlassen auch dort den Browser nicht.</strong></p>')}
 <main id="inhalt"><article class="text">
@@ -235,7 +235,7 @@ ${table([
 };
 /** Die Prüfung ohne Kopf und Navigation, für fremde Websites. Ohne Merkbuch: Dort gehört der Speicher des Browsers nicht zu dieser Seite. */
 const framed: Page = {
-  path: 'rahmen/', title: 'E-Rechnung prüfen', description: 'Prüfung für E-Rechnungen zum Einbinden in andere Websites.', script: 'rahmen.js', hidden: true, bare: true,
+  path: 'rahmen/', title: 'E-Rechnung prüfen', description: 'Prüfung für E-Rechnungen zum Einbinden in andere Websites.', script: 'rahmen.js', hidden: true, bare: true, german: true,
   body: `<h1 class="sr">E-Rechnung prüfen</h1><main id="inhalt">${checker([['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler']], false)}</main>
 <footer class="foot"><p>Die Datei verlässt Ihren Rechner nicht. Ein Angebot von <a href="../">rechnung.balabanets.uk</a></p><p><a href="https://balabanets.uk/de/impressum">Impressum</a> <a href="../datenschutz/">Datenschutz</a></p></footer>`,
 };

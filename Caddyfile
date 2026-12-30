@@ -12,14 +12,17 @@
 	root * /srv
 	encode zstd gzip
 	header {
-		# Dateinamen tragen keine Fassung, deshalb fragt der Browser immer kurz nach
-		Cache-Control no-cache
 		X-Content-Type-Options nosniff
 		Referrer-Policy same-origin
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Strict-Transport-Security max-age=31536000
 		-Server
 	}
+	# Dateien mit Kennung ändern sich nie: Eine neue Fassung hat neue Adressen. Bei allen anderen fragt der Browser kurz nach.
+	@fest `path('/teil-*.js') || (path('*.js', '*.mjs', '*.css', '*.json', '*.ttf') && query({'v': '*'}))`
+	@frisch `!(path('/teil-*.js') || (path('*.js', '*.mjs', '*.css', '*.json', '*.ttf') && query({'v': '*'})))`
+	header @fest Cache-Control "public, max-age=31536000, immutable"
+	header @frisch Cache-Control no-cache
 	# Nur die Prüfung zum Einbinden darf in fremden Seiten stehen
 	@rahmen path /rahmen/*
 	@andere not path /rahmen/*
@@ -52,6 +55,7 @@
 	}
 	file_server
 	handle_errors {
+		header Cache-Control no-cache
 		rewrite * /404.html
 		file_server
 	}

@@ -4,7 +4,7 @@
  */
 import { cents, day, ibansIn, spaced, vatIdOk, type Finding } from './check.ts';
 import type { Entry, Mail } from './entry.ts';
-import { both, say, type Said } from './lang.ts';
+import { both, LANG, say, type Said } from './lang.ts';
 
 export type Who = { name: string; vatId: string; taxNo: string };
 /** `doubt`: Bankverbindung ungeklärt. `bad`: Die Rechnung hatte Fehler. `sender`: Domain der E-Mail. `amount` in Hundertsteln. */
@@ -81,7 +81,7 @@ export function toCase(e: Entry): Case | null {
   return g && (g.vatId || g.taxNo) ? { bill: { name: '', amount: 0, currency: '', ...g, ...base }, country: '', home: '', own: '', mail: e.mail } : null;
 }
 
-const land = (code: string) => { try { return new Intl.DisplayNames([document.documentElement.lang || 'de'], { type: 'region' }).of(code) ?? code; } catch { return code; } };
+const land = (code: string): Said => { const name = (lang: string) => { try { return new Intl.DisplayNames([lang], { type: 'region' }).of(code) ?? code; } catch { return code; } }; return { de: name('de'), here: name(LANG) }; };
 const call = () => say('Rufen Sie den Lieferanten an, unter einer Nummer, die Sie schon kennen, nicht unter der aus dieser Rechnung.');
 /** Vergleicht eine Rechnung der offenen Liste mit den anderen und mit dem Merkbuch */
 export function judge(list: Case[], i: number, book: Book, kept: boolean): { findings: Finding[]; bank: Said | null } {

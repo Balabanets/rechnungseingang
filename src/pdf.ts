@@ -1,7 +1,11 @@
+import { asset } from './asset.ts';
+import { t } from './lang.ts';
 import * as pdfjs from 'pdfjs-dist';
 import { decode } from './read.ts';
 
-pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', import.meta.url).href;
+pdfjs.GlobalWorkerOptions.workerSrc = asset('pdf.worker.min.mjs').href;
+/** Der PDF-Leser ist groß: vorab in den Zwischenspeicher des Browsers holen */
+export const warmPdf = () => void fetch(pdfjs.GlobalWorkerOptions.workerSrc).then((r) => r.blob()).catch(() => undefined);
 const folder = (name: string) => new URL(`${name}/`, import.meta.url).href;
 
 export type Pdf = { text: string; xml: string | null; files: { name: string; read: () => Promise<Uint8Array> }[]; pages: number; draw: (into: HTMLElement) => Promise<void> };
@@ -41,7 +45,7 @@ export async function openPdf(bytes: Uint8Array): Promise<Pdf> {
         const viewport = page.getViewport({ scale: (Math.min(into.clientWidth || 600, 900) / page.getViewport({ scale: 1 }).width) * Math.min(devicePixelRatio || 1, 2) });
         const canvas = Object.assign(document.createElement('canvas'), { width: viewport.width, height: viewport.height });
         canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', `Seite ${i} der PDF-Rechnung`);
+        canvas.setAttribute('aria-label', t('Seite {n} der PDF-Rechnung', { n: i }));
         into.append(canvas);
         await page.render({ canvas, viewport }).promise;
       }

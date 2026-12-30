@@ -1,4 +1,5 @@
 import { XmlBufferInputProvider, XmlDocument, xmlRegisterInputProvider, XmlLibError, XsdValidator } from 'libxml2-wasm';
+import { both, say, type Said } from './lang.ts';
 
 /** Dateiname → Inhalt der amtlichen Schemadateien */
 export type Schemas = Record<string, string>;
@@ -20,7 +21,7 @@ function validator(root: string, schemas: Schemas) {
 }
 
 /** Formatfehler: Verstöße gegen das Schema. Eine Datei mit Formatfehler ist umsatzsteuerlich keine E-Rechnung. */
-export function checkSchema(xml: string, root: string, schemas: Schemas): string[] {
+export function checkSchema(xml: string, root: string, schemas: Schemas): Said[] {
   if (!MAIN[root]) return [];
   // Außerhalb von try: Ein Fehler im Schema selbst darf nie als Fehler der Rechnung erscheinen
   const schema = validator(root, schemas);
@@ -31,24 +32,25 @@ export function checkSchema(xml: string, root: string, schemas: Schemas): string
     return [];
   } catch (e) {
     if (!(e instanceof XmlLibError) || !e.details.length) throw e;
-    return [...new Set(e.details.map((d) => german(d.message, d.line)))];
+    return [...new Map(e.details.map((d) => german(d.message, d.line)).map((x) => [x.de, x])).values()];
   } finally {
     doc?.dispose();
   }
 }
 
+export const WANTED: Record<string, string> = { decimal: 'keine Zahl', date: 'kein Datum', boolean: 'weder true noch false', time: 'keine Uhrzeit' };
 /** Übersetzt die Meldungen von libxml2 */
 function german(message: string, line: number) {
   const m = message.replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim();
-  const at = line ? ` (Zeile ${line})` : '';
+  const at = line ? say(' (Zeile {n})', { n: line }) : '';
   const [, name = 'unbekannt'] = m.match(/^Element '([^']+)'/) ?? [];
   const attribute = m.match(/attribute '([^']+)'/)?.[1];
   const wanted = m.match(/Expected is (?:one of )?\( ?([^)]*?) ?\)/)?.[1].split(', ').filter((x) => !x.startsWith('*'));
-  if (/This element is not expected/.test(m)) return `Das Feld ${name} steht an der falschen Stelle oder gehört gar nicht hierher${at}.${wanted?.length === 1 ? ` Erwartet wird ${wanted[0]}.` : ''}`;
-  if (/Missing child element/.test(m)) return `Im Feld ${name} fehlt ${wanted?.length ? wanted.slice(0, 3).join(' oder ') : 'ein Pflichtfeld'}${at}.`;
-  if (/required but missing/.test(m)) return `Beim Feld ${name} fehlt die Angabe ${attribute}${at}.`;
-  if (/is not allowed/.test(m)) return `Beim Feld ${name} ist die Angabe ${attribute ?? ''} nicht erlaubt${at}.`;
+  if (/This element is not expected/.test(m)) return both(say('Das Feld {name} steht an der falschen Stelle oder gehört gar nicht hierher{at}.', { name, at }), ...(wanted?.length === 1 ? [say('Erwartet wird {field}.', { field: wanted[0] })] : []));
+  if (/Missing child element/.test(m)) return wanted?.length ? say('Im Feld {name} fehlt {field}{at}.', { name, field: wanted.slice(0, 3).join(' / '), at }) : say('Im Feld {name} fehlt ein Pflichtfeld{at}.', { name, at });
+  if (/required but missing/.test(m)) return say('Beim Feld {name} fehlt die Angabe {attribute}{at}.', { name, attribute: attribute ?? '', at });
+  if (/is not allowed/.test(m)) return say('Beim Feld {name} ist die Angabe {attribute} nicht erlaubt{at}.', { name, attribute: attribute ?? '', at });
   const [, value, type] = m.match(/'([^']*)' is not a valid value of the (?:atomic|local atomic|union) type(?: 'xs:(\w+)')?/) ?? [];
-  if (value !== undefined) return `Im Feld ${name} steht „${value}“, das ist ${({ decimal: 'keine Zahl', date: 'kein Datum', boolean: 'weder true noch false', time: 'keine Uhrzeit' } as Record<string, string>)[type] ?? 'kein zulässiger Wert'}${at}.`;
-  return `Das Feld ${name} entspricht nicht dem Format${at}.`;
+  if (value !== undefined) return say('Im Feld {name} steht „{value}“, das ist {what}{at}.', { name, value, what: say(WANTED[type] ?? 'kein zulässiger Wert'), at });
+  return say('Das Feld {name} entspricht nicht dem Format{at}.', { name, at });
 }

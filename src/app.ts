@@ -1,21 +1,23 @@
 /** Seite „Prüfen“: Dateien öffnen, Ergebnis zeigen, Liste führen */
 import { cents, check, compare, day, ibanOk, mismatches, money, relax, spaced, withOfficial, type Finding } from './check.ts';
-import { official } from './client.ts';
+import { official, warm } from './client.ts';
 import { count } from './count.ts';
 import { forged, has, RAN, state, tax, VERDICT, type Entry, type Given, type Source } from './entry.ts';
 import { fonts, kind, safeName, save } from './files.ts';
 import { giro } from './giro.ts';
-import { say, t } from './lang.ts';
+import { FOLDER, LANG, say, t } from './lang.ts';
 import { MIME } from './make.ts';
 import { meaning } from './meaning.ts';
 import * as memory from './memory.ts';
 import { offline } from './offline.ts';
-import { openPdf } from './pdf.ts';
+import { openPdf, warmPdf } from './pdf.ts';
 import { decode, NotAnInvoice, readXml, type Invoice } from './read.ts';
 import { rows, type Row } from './show.ts';
 
 /** Stamm der Website: die Prüfung läuft auch auf Unterseiten */
 const HERE = new URL('.', import.meta.url).href;
+/** Dasselbe für Seiten in der Sprache dieser Seite */
+const PAGES = HERE + FOLDER;
 const entries: Entry[] = [];
 let shown = -1;
 
@@ -185,7 +187,7 @@ const row = ([label, value]: Row, e: Entry) => {
   return `<div class="row${p?.state === 'differs' ? ' wrong' : ''}"><dt>${esc(t(label))}</dt><dd>${esc(value)}${p?.state === 'differs' ? `<em>${esc(t('im PDF: {value}', { value: p.pdf }))}</em>` : ''}</dd></div>`;
 };
 function printout(e: Entry) {
-  const { head, lines, sums } = rows(e.invoice!);
+  const { head, lines, sums } = rows(e.invoice!, t);
   const files = attached(e);
   return `<dl>${head.map((r) => row(r, e)).join('')}</dl>
 ${lines.length ? `<div class="scroll" tabindex="0" role="region" aria-label="${t('Positionen')}"><table><thead><tr>${['Menge', 'Bezeichnung', 'Einzeln', 'Summe'].map((x) => `<th scope="col">${t(x)}</th>`).join('')}</tr></thead><tbody>
@@ -205,7 +207,7 @@ function attached(e: Entry): Annex[] {
   return [...inside, ...beside];
 }
 /** Für Regeln der Norm gibt es eine eigene Seite im Fehlerlexikon */
-const rule = (f: Finding) => (meaning(f.rule) ? `<a href="${HERE}fehler/${f.rule.toLowerCase()}/">${esc(f.rule)}</a>` : esc(t(f.rule)));
+const rule = (f: Finding) => (meaning(f.rule) ? `<a href="${PAGES}fehler/${f.rule.toLowerCase()}/">${esc(f.rule)}</a>` : esc(t(f.rule)));
 
 function show(i: number) {
   shown = i;
@@ -225,12 +227,12 @@ function show(i: number) {
 <section class="verdict ${result}" aria-labelledby="verdict">
   <div><h2 id="verdict" tabindex="-1">${t(VERDICT[result])}</h2><p>${v ? `${esc(v.seller.name || t('Unbekannter Lieferant'))}, ${esc(v.number)}, <b>${esc(money(v.sum.due || v.sum.gross, v.currency))}</b>${v.due ? `, ${esc(t('fällig am {date}', { date: day(v.due) }))}` : ''}` : esc(e.file)}</p></div>
   ${e.findings.length ? `<ul>${e.findings.map((f) => `<li class="${f.level}"><p>${esc(f.here ?? f.text)}</p><small>${rule(f)}</small>${f.act ? `<p class="below"><button type="button" class="btn quiet" data-sure="${f.act}">${t('Ich habe angerufen, das stimmt')}</button></p>` : ''}</li>`).join('')}</ul>` : `<p class="fine">${t(e.pdf ? 'Alle Pflichtangaben sind da, die Summen stimmen, PDF und Daten sagen dasselbe.' : 'Alle Pflichtangaben sind da, die Summen stimmen.')}</p>`}
-  ${forged(e) ? `<p><a href="${HERE}gefaelschte-rechnung/">${t('So gehen Sie bei einer falschen IBAN vor')}</a></p>` : ''}
+  ${forged(e) ? `<p><a href="${PAGES}gefaelschte-rechnung/">${t('So gehen Sie bei einer falschen IBAN vor')}</a></p>` : ''}
   ${e.bank ? `<p class="bank">${esc(e.bank.here)}</p>` : ''}
   ${note ? `<p class="tax">${esc(note.here)}</p>` : ''}
   ${facts ? `<p class="small">${esc(facts)}</p>` : ''}
   <p class="keep"><button type="button" class="btn quiet" id="report">${t('Prüfbericht speichern')}</button> <span>${t('PDF mit Ergebnis und Prüfsumme, zum Ablegen neben der Rechnung')}</span></p>
-  ${text ? `<div class="reply"><h3>${t('Nachricht an den Lieferanten')}</h3><pre tabindex="0" lang="de">${esc(text)}</pre><button type="button" class="btn" id="copy">${t('Nachricht kopieren')}</button> ${v?.seller.mail ? `<a href="mailto:${encodeURIComponent(v.seller.mail)}?subject=${encodeURIComponent(`Rückfrage zu Rechnung ${v.number}`)}&body=${encodeURIComponent(text)}">${t('Im E-Mail-Programm öffnen')}</a>` : ''}</div>` : ''}
+  ${text ? `<div class="reply"><h3>${t('Nachricht an den Lieferanten')}</h3>${LANG === 'de' ? '' : `<p class="small">${t('Auf Deutsch, damit Sie sie gleich verschicken können.')}</p>`}<pre tabindex="0" lang="de">${esc(text)}</pre><button type="button" class="btn" id="copy">${t('Nachricht kopieren')}</button> ${v?.seller.mail ? `<a href="mailto:${encodeURIComponent(v.seller.mail)}?subject=${encodeURIComponent(`Rückfrage zu Rechnung ${v.number}`)}&body=${encodeURIComponent(text)}">${t('Im E-Mail-Programm öffnen')}</a>` : ''}</div>` : ''}
 </section>
 ${v || e.pdf ? `<div class="papers${e.pdf && v ? '' : ' single'}">
   ${e.pdf ? `<section aria-labelledby="sheet"><h2 id="sheet">${t('Das sehen Sie im PDF')}</h2><div class="sheet"></div></section>` : ''}
@@ -374,6 +376,10 @@ async function sample(name: string) {
   await open([{ name, bytes: async () => (await fetch(`${HERE}beispiele/${name}`)).arrayBuffer() }], true);
 }
 // Link auf ein Beispiel: #beispiel=andere-iban.pdf
+// Wer Daten sparen will, lädt erst, wenn er eine Datei öffnet
+const idle = globalThis.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 300));
+const ahead = () => idle(() => { if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) void warm().then(warmPdf); });
+if (document.readyState === 'complete') ahead(); else addEventListener('load', ahead, { once: true });
 const wanted = location.hash.match(/^#beispiel=([\w-]+\.(?:pdf|xml|eml))$/)?.[1];
 if (wanted) void sample(wanted);
 document.addEventListener('click', (e) => {

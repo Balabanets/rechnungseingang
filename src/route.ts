@@ -1,4 +1,5 @@
 /** Seite „Leitweg-ID prüfen“ */
+import { t } from './lang.ts';
 import { routing, routingOk } from './make.ts';
 
 const LANDS = ['Schleswig-Holstein', 'Hamburg', 'Niedersachsen', 'Bremen', 'Nordrhein-Westfalen', 'Hessen', 'Rheinland-Pfalz', 'Baden-Württemberg', 'Bayern', 'Saarland', 'Berlin', 'Brandenburg', 'Mecklenburg-Vorpommern', 'Sachsen', 'Sachsen-Anhalt', 'Thüringen'];
@@ -15,7 +16,7 @@ export function judge(raw: string): ['good' | 'bad' | '', string, string] {
   if (!routingOk(id)) return ['bad', 'Die Prüfziffer passt nicht.', 'Irgendwo steckt ein Tippfehler. Vergleichen Sie die Nummer mit dem Auftrag.'];
   const land = LANDS[Number(id.slice(0, 2)) - 1];
   const bund = BUND[id.split('-')[0]] ?? (id.startsWith('99') ? 'Empfänger beim Bund.' : '');
-  return ['good', 'Aufbau und Prüfziffer stimmen.', bund || (land ? `Empfänger in ${land}.` : 'Die ersten beiden Ziffern gehören zu keinem Bundesland. Fragen Sie lieber nach.')];
+  return ['good', 'Aufbau und Prüfziffer stimmen.', bund || (land ? t('Empfänger in {land}.', { land }) : 'Die ersten beiden Ziffern gehören zu keinem Bundesland. Fragen Sie lieber nach.')];
 }
 const input = document.querySelector<HTMLInputElement>('#id')!;
 const answer = document.querySelector<HTMLElement>('#answer')!;
@@ -23,5 +24,5 @@ document.querySelector('#route')!.addEventListener('submit', (e) => e.preventDef
 input.addEventListener('input', () => {
   const [state, title, text] = judge(input.value);
   answer.className = `answer ${state === 'good' ? 'known' : state}`;
-  answer.replaceChildren(...[title && Object.assign(document.createElement('h2'), { textContent: title }), Object.assign(document.createElement('p'), { textContent: text })].filter((x) => !!x));
+  answer.replaceChildren(...[title && Object.assign(document.createElement('h2'), { textContent: t(title) }), Object.assign(document.createElement('p'), { textContent: t(text) })].filter((x) => !!x));
 });
