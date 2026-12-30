@@ -17,7 +17,7 @@ fs.rmSync('dist', { recursive: true, force: true });
 fs.cpSync('public', 'dist', { recursive: true });
 // Was mehrere Seiten brauchen, landet in gemeinsamen Teilen. PDF-Erzeugung und Prüfbericht werden so erst bei Bedarf geladen.
 const files = (d) => fs.readdirSync(d, { withFileTypes: true, recursive: true }).filter((e) => e.isFile() && !e.name.startsWith('.') && e.name !== 'fehlt.json').map((e) => path.join(e.parentPath, e.name)).sort();
-const version = crypto.createHash('sha256').update(['src', 'public', 'texts', 'rules'].flatMap(files).concat('package-lock.json').map((f) => fs.readFileSync(f)).reduce((h, b) => h.update(b), crypto.createHash('sha256')).digest()).digest('hex').slice(0, 10);
+const version = crypto.createHash('sha256').update(['src', 'site', 'public', 'texts', 'rules'].flatMap(files).concat('build.mjs', 'samples.ts', 'package-lock.json').map((f) => fs.readFileSync(f)).reduce((h, b) => h.update(b), crypto.createHash('sha256')).digest()).digest('hex').slice(0, 10);
 await build({ entryPoints: Object.fromEntries(['app', 'worker', 'write', 'find', 'duty', 'route', 'embed', 'rahmen', 'besuch'].map((n) => [n, `src/${n}.ts`])), outdir: 'dist', bundle: true, splitting: true, chunkNames: 'teil-[hash]', format: 'esm', minify: true, define: { VERSION: JSON.stringify(version) }, target: 'es2023', charset: 'utf8', legalComments: 'linked', external: ['module', 'node:*', 'fs', 'path', 'url'] });
 const pdfjs = 'node_modules/pdfjs-dist';
 fs.copyFileSync(`${pdfjs}/build/pdf.worker.min.mjs`, 'dist/pdf.worker.min.mjs');
@@ -64,11 +64,12 @@ if (gaps.length) {
 fs.writeFileSync('dist/sitemap.xml', sitemap(all));
 fs.writeFileSync('dist/robots.txt', `User-agent: *\nAllow: /\nSitemap: ${HOST}/sitemap.xml\n`);
 fs.writeFileSync('dist/app.webmanifest', JSON.stringify({ name: 'E-Rechnung prüfen und schreiben', short_name: 'E-Rechnung', lang: 'de', start_url: './', scope: './', display: 'standalone', background_color: '#d5dde2', theme_color: '#20303d', icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }] }));
-// Dateien für die Nutzung ohne Internet: alles, was die Werkzeuge brauchen, vom Lexikon nur die Übersicht
+// Dateien für die Nutzung ohne Internet: alles, was die Werkzeuge brauchen, vom Lexikon nur die Übersicht.
+// Mit derselben Kennung wie in den Seiten, sonst käme aus einem Zwischenspeicher unterwegs noch die alte Fassung.
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`]));
 const offline = walk('dist').filter((f) => !/\/fehler\/.+\/|LEGAL\.txt|lizenzen|LICENSE|vorschau|sitemap|robots|404/.test(f)).sort();
 const kept = crypto.createHash('sha256').update(offline.map((f) => f + crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')).join()).digest('hex').slice(0, 12);
-fs.writeFileSync('dist/sw.js', fs.readFileSync('src/sw.js', 'utf8').replace('VERSION', kept).replace('FILES', JSON.stringify(offline.map((f) => f.replace(/^dist\//, '').replace(/(^|\/)index\.html$/, '$1') || './'))));
+fs.writeFileSync('dist/sw.js', fs.readFileSync('src/sw.js', 'utf8').replace('VERSION', kept).replace('FILES', JSON.stringify(offline.map((f) => f.replace(/^dist\//, '').replace(/(^|\/)index\.html$/, '$1').replace(/^(?!teil-).+\.(?:m?js|css|ttf)$|^regeln\/.+$/, `$&?v=${version}`) || './'))));
 console.log(`dist fertig, ${all.length} Seiten`);
 
 /** WOFF 1 ist TrueType mit einzeln gepackten Tabellen */

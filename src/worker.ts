@@ -8,7 +8,11 @@ const load = <T,>(name: string) => {
   return cache.get(name) as Promise<T>;
 };
 self.onmessage = async ({ data }: MessageEvent<{ id: number; xml: string; texts?: Record<string, string>; warm?: true }>) => {
-  if (data.warm) { for (const x of ['levels', ...['cii', 'ubl'].flatMap((s) => [`schema-${s}`, `en16931-${s}`, `xrechnung-${s}`])]) load(x).catch(() => cache.delete(x)); return; }
+  if (data.warm) {
+    // Nacheinander, damit eine echte Prüfung nicht hinter dem Vorrat wartet
+    for (const x of ['levels', ...['cii', 'ubl'].flatMap((s) => [`schema-${s}`, `en16931-${s}`, `xrechnung-${s}`])]) await load(x).catch(() => cache.delete(x));
+    return self.postMessage({ id: data.id } satisfies Answer);
+  }
   Object.assign(globalThis, { texts: data.texts });
   let answer: Answer;
   try {
