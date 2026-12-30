@@ -1,6 +1,6 @@
 // Ratgeber: Fristen und Pflichtangaben, Handwerk, XRechnung öffnen, Leitweg-ID, gefälschte Rechnungen, Einbinden. Jede Aussage zum Recht stammt aus den Quellen am Ende der Seite.
 import { DUTY_FIELDS, FIELDS } from './fields.ts';
-import { esc, head, HOST, SITE, sources, STAND, table, type Page } from './frame.ts';
+import { esc, head, HOST, OWNER, SITE, sources, STAND, table, type Page } from './frame.ts';
 import { checker } from './tools.ts';
 
 const BMF = 'https://www.bundesfinanzministerium.de/Content/DE/';
@@ -230,13 +230,13 @@ ${table([
 <h2>Bedingungen</h2>
 <p>Sie dürfen den Rahmen auf jeder Website einsetzen, auch geschäftlich. Der Hinweis auf die Herkunft unter der Prüfung bleibt stehen. Das Ergebnis ist keine Steuerberatung, und eine Garantie, dass die Seite immer erreichbar ist, gibt es bei einem kostenlosen Angebot nicht.</p>
 <h2>Mit Ihrem Namen und unter Ihrer Adresse?</h2>
-<p>Die Prüfung lässt sich auch als eigene Seite auf Ihrem Server einrichten, mit Ihrem Logo und Ihren Farben. <a href="https://balabanets.uk/de#contact">Schreiben Sie mir</a>, was Sie brauchen.</p>
+<p>Die Prüfung lässt sich auch als eigene Seite auf Ihrem Server einrichten, mit Ihrem Logo und Ihren Farben. <a href="${OWNER}/de#contact">Schreiben Sie mir</a>, was Sie brauchen.</p>
 </article></main>`,
 };
 /** Die Prüfung ohne Kopf und Navigation, für fremde Websites. Ohne Merkbuch: Dort gehört der Speicher des Browsers nicht zu dieser Seite. */
 const framed: Page = {
   path: 'rahmen/', title: 'E-Rechnung prüfen', description: 'Prüfung für E-Rechnungen zum Einbinden in andere Websites.', script: 'rahmen.js', hidden: true, bare: true, german: true,
   body: `<h1 class="sr">E-Rechnung prüfen</h1><main id="inhalt">${checker([['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler']], false)}</main>
-<footer class="foot"><p>Die Datei verlässt Ihren Rechner nicht. Ein Angebot von <a href="../">${SITE}</a></p><p><a href="https://balabanets.uk/de/impressum">Impressum</a> <a href="../datenschutz/">Datenschutz</a></p></footer>`,
+<footer class="foot"><p>Die Datei verlässt Ihren Rechner nicht. Ein Angebot von <a href="../">${SITE}</a></p><p><a href="${OWNER}/de/impressum">Impressum</a> <a href="../datenschutz/">Datenschutz</a></p></footer>`,
 };
 export const guides = [deadlines, crafts, open, route, forged, embed, framed];

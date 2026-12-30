@@ -3,7 +3,7 @@ import type { RuleSet } from '../rules/compile.ts';
 import { t } from '../src/lang.ts';
 import { DUTIES, explained, meaning } from '../src/meaning.ts';
 import { FIELDS } from './fields.ts';
-import { esc, folder, head, HOST, type Lang, type Page } from './frame.ts';
+import { esc, folder, head, HOST, OWNER, type Lang, type Page } from './frame.ts';
 import { guides } from './guides.ts';
 
 // ---------- Fehlerlexikon ----------
@@ -66,7 +66,7 @@ const privacy: Page = {
 <h2>Was der Browser speichert</h2><p>Von allein nichts. Drei Dinge können Sie selbst einschalten (§ 25 Abs. 2 Nr. 2 TDDDG):</p><ul class="dots"><li>„Meine Firma in diesem Browser merken“ legt Ihre Firmendaten im Speicher dieses Browsers ab (localStorage). Nehmen Sie das Häkchen weg, sind sie gelöscht.</li><li>„Merkbuch einschalten“ legt zu jeder geprüften Rechnung an derselben Stelle ab: Lieferant, Umsatzsteuer-ID oder Steuernummer, IBAN, Nummer, Datum, Betrag, Dateiname, Prüfsumme und die Domain der E-Mail. Die Rechnung selbst nicht. „Vergessen“ löscht einen Lieferanten, „Ausschalten und alles löschen“ das ganze Merkbuch. Wer denselben Browser benutzt, kann es sehen.</li><li>„Seite für die Nutzung ohne Internet ablegen“ speichert die Programmdateien dieser Website, aber keine Rechnungen. Derselbe Knopf löscht sie wieder.</li></ul><p>Es gibt keine Cookies und keine Werbung.</p>
 <h2>Was gezählt wird</h2><p>Wie viele Aufrufe es am Tag gibt, von welcher Website sie kommen, ob es ein Telefon oder ein Computer war und welche Werkzeuge benutzt wurden, zum Beispiel „Rechnung geprüft“. Gespeichert werden nur Summen je Tag, auf dem eigenen Server und ohne IP-Adresse. Es gibt keine Kennung, mit der sich ein Besucher wiedererkennen ließe. Namen, Inhalte und Prüfergebnisse Ihrer Dateien werden dabei nicht übertragen, nur ob sich eine Datei lesen ließ. Das dient dazu, die Seite zu verbessern (Art. 6 Abs. 1 lit. f DSGVO).</p><p><button type="button" class="btn quiet" id="uncount" hidden></button></p><p class="small">Der Knopf legt in diesem Browser einen Vermerk ab (localStorage), damit er nicht mehr gezählt wird.</p>
 <h2>Was beim Aufruf anfällt</h2><p>Wie bei jeder Website überträgt Ihr Browser die IP-Adresse, die Uhrzeit, die aufgerufene Seite und die Browserkennung. Das ist nötig, um die Seite auszuliefern und Angriffe abzuwehren (Art. 6 Abs. 1 lit. f DSGVO). Die Seite läuft über das Netz von Cloudflare, Inc. auf einem eigenen Server in Deutschland.</p>
-<h2>Verantwortlich und Ihre Rechte</h2><p>Name, Anschrift und Kontakt stehen im <a href="https://balabanets.uk/de/impressum">Impressum</a>. Ihre Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch und Beschwerde und die Angaben zu Cloudflare stehen in der <a href="https://balabanets.uk/de/privacy">Datenschutzerklärung von balabanets.uk</a>, die auch hier gilt.</p>
+<h2>Verantwortlich und Ihre Rechte</h2><p>Name, Anschrift und Kontakt stehen im <a href="${OWNER}/de/impressum">Impressum</a>. Ihre Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch und Beschwerde und die Angaben zu Cloudflare stehen in der <a href="${OWNER}/de/privacy">Datenschutzerklärung von balabanets.com</a>, die auch hier gilt.</p>
 </article></main>`,
 };
 const licences: Page = {

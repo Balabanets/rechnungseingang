@@ -1,11 +1,11 @@
 // Rahmen, den alle Seiten teilen: Kopf, Navigation, Fuß
-import { HOST, SITE } from '../src/host.ts';
+import { HOST, OWNER, SITE } from '../src/host.ts';
 import { offerUrl } from '../src/offer.ts';
 import { t } from '../src/lang.ts';
 import { phrase, translate } from './translate.ts';
 
 /** Adresse der Website. Bei einem Umzug hier und in tests/online.mjs ändern. */
-export { HOST, SITE };
+export { HOST, OWNER, SITE };
 export const STAND = '22. Dezember 2026';
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export const NAV: [string, string][] = [['', 'Prüfen'], ['schreiben/', 'Schreiben'], ['fehler/', 'Fehler nachschlagen'], ['ab-2027/', 'Was ab 2027 gilt']];
@@ -33,7 +33,7 @@ export function render(p: Page, lang: Lang = 'de', version = '') {
   const links = (list: [string, string][], at = -1) => list.map(([href, name], i) => `<li><a href="${home}${href}"${i === at || href === p.path ? ` aria-current="${href === p.path ? 'page' : 'true'}"` : ''}>${t(name)}</a></li>`).join('');
   const all = p.german ? [] : (Object.keys(LANGS) as Lang[]);
   const languages = all.length ? `<ul class="langs" aria-label="${t('Sprache')}">${all.map((l) => `<li><a href="${up || './'}${folder(l)}${p.path}" lang="${l}" hreflang="${l}"${l === lang ? ' aria-current="true"' : ''}>${LANGS[l].name}</a></li>`).join('')}</ul>` : '';
-  const owner = `https://balabanets.uk/${lang}`;
+  const owner = `${OWNER}/${lang}`;
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -63,7 +63,7 @@ ${body}
 <footer class="foot">
   <ul>${links(MORE.filter(([href]) => lang === 'de' || href !== 'einbinden/'))}</ul>
   <p>${t('Kostenlos, ohne Anmeldung. Ein Angebot von {name}. E-Rechnung in Ihrer Firma {link}', { name: `<a href="${owner}">Valerii Balabanets, Witten</a>`, link: `<a href="${offerUrl(lang)}">${t('einrichten lassen')}</a>` })}</p>
-  <p><a href="https://balabanets.uk/${lang}/impressum">${t('Impressum')}</a> <a href="${home}datenschutz/">${t('Datenschutz')}</a> <a href="${up}lizenzen/">${t('Lizenzen')}</a></p>
+  <p><a href="${OWNER}/${lang}/impressum">${t('Impressum')}</a> <a href="${home}datenschutz/">${t('Datenschutz')}</a> <a href="${up}lizenzen/">${t('Lizenzen')}</a></p>
 </footer>`}
 ${lang === 'de' ? '' : `<script defer src="${up}texte-${lang}.js?v=${version}"></script>\n`}${[p.script, p.path !== '404/' && 'besuch.js'].filter(Boolean).map((s) => `<script type="module" src="${up}${s}?v=${version}"></script>`).join('\n')}
 </body>

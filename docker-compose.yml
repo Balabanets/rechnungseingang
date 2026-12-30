@@ -7,7 +7,7 @@ services:
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     mem_limit: 96m
-    # Die Zählung nimmt die Website balabanets.uk entgegen (POST /api/count). Ohne diese drei Angaben läuft alles, nur wird nicht gezählt.
+    # Die Zählung nimmt die Website des Betreibers entgegen (POST /api/count). Ohne diese drei Angaben läuft alles, nur wird nicht gezählt.
     environment: { ZAEHLER: 'balabanets-site:3030' }
     networks: [default, website]
 networks:

@@ -1,7 +1,7 @@
 // Die beiden Seiten, auf denen gearbeitet wird: Prüfen und Schreiben
-import { HOST, type Page } from './frame.ts';
+import { HOST, OWNER, type Page } from './frame.ts';
 
-const app = (name: string, description: string, path: string) => ({ '@context': 'https://schema.org', '@type': 'WebApplication', name, description, url: `${HOST}/${path}`, inLanguage: 'de', applicationCategory: 'BusinessApplication', operatingSystem: 'Browser', offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' }, provider: { '@type': 'Organization', name: 'Balabanets KI & Solution', url: 'https://balabanets.uk' } });
+const app = (name: string, description: string, path: string) => ({ '@context': 'https://schema.org', '@type': 'WebApplication', name, description, url: `${HOST}/${path}`, inLanguage: 'de', applicationCategory: 'BusinessApplication', operatingSystem: 'Browser', offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' }, provider: { '@type': 'Organization', name: 'Balabanets KI & Solution', url: OWNER } });
 const OFFLINE = '<p class="small"><button type="button" class="link" id="offline" hidden></button> <span id="offline-state" role="status"></span></p>';
 const samples: [string, string][] = [['in-ordnung.pdf', 'eine richtige'], ['andere-iban.pdf', 'eine gefälschte'], ['abgefangen.eml', 'eine abgefangene E-Mail'], ['falsch-gerechnet.xml', 'eine falsch gerechnete'], ['ohne-referenz.xml', 'eine mit harmlosem Fehler'], ['mit-anlage.xml', 'eine mit Anlage und Skonto'], ['nur-minimum.pdf', 'eine, die nicht als E-Rechnung zählt']];
 /** Dateien öffnen, Ergebnis und Liste. Gehört zu app.js. Ohne `memory` gibt es kein Merkbuch. */
