@@ -9,6 +9,8 @@
 	# Der Proxy davor nimmt auch unverschlüsselte Aufrufe an
 	@offen header X-Forwarded-Proto http
 	redir @offen https://{host}{uri} permanent
+	@www host www.rechnungswacht.de
+	redir @www https://rechnungswacht.de{uri} permanent
 	root * /srv
 	encode zstd gzip
 	header {

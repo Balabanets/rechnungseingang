@@ -1,3 +1,3 @@
-/** Adresse des Dienstes. Zieht er auf eine eigene Domain um, ändert sich nur diese Zeile. */
-export const HOST = 'https://rechnung.balabanets.uk';
+/** Adresse des Dienstes. Bei einem Umzug ändern sich diese Zeile und die Weiterleitung von www im Caddyfile. */
+export const HOST = 'https://rechnungswacht.de';
 export const SITE = new URL(HOST).host;
