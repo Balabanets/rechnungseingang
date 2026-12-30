@@ -9,7 +9,10 @@ const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript'
 /** Aufrufe fremder Adressen. Muss leer bleiben. */
 export const outside = [];
 export const problems = [];
+/** Was an die Zählung ging */
+export const counted = [];
 const server = http.createServer((q, r) => {
+  if (q.method === 'POST' && q.url === '/z') { let s = ''; q.on('data', (d) => (s += d)).on('end', () => { counted.push(JSON.parse(s)); r.writeHead(204).end(); }); return; }
   const f = path.join('dist', decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
   fs.existsSync(f) ? r.writeHead(200, { 'content-type': TYPES[f.split('.').at(-1)] ?? 'application/octet-stream' }).end(fs.readFileSync(f)) : r.writeHead(404).end();
 }).listen(0);

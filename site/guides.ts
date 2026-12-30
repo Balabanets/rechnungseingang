@@ -206,7 +206,7 @@ const embed: Page = {
 <main id="inhalt"><article class="text">
 <h2>Einbinden</h2>
 <p>Diesen Code an die Stelle der Seite setzen, an der die Prüfung stehen soll. Die Höhe passt sich von allein an.</p>
-<pre class="code" tabindex="0" id="code-frame">${esc(`<iframe id="e-rechnung" src="${HOST}/rahmen/" title="E-Rechnung prüfen" allow="clipboard-write" referrerpolicy="no-referrer" style="width:100%;height:480px;border:0"></iframe>
+<pre class="code" tabindex="0" id="code-frame">${esc(`<iframe id="e-rechnung" src="${HOST}/rahmen/" title="E-Rechnung prüfen" allow="clipboard-write" referrerpolicy="origin" style="width:100%;height:480px;border:0"></iframe>
 <script>addEventListener('message', (e) => { if (e.origin === '${HOST}' && e.data.hoehe) document.getElementById('e-rechnung').style.height = e.data.hoehe + 'px'; });</script>`)}</pre>
 <p><button type="button" class="btn" data-copy="code-frame">Code kopieren</button></p>
 <p>Ohne die zweite Zeile geht es auch, dann hat der Rahmen eine feste Höhe.</p>
@@ -220,7 +220,7 @@ const embed: Page = {
 <h2>Für Ihren Datenschutzbeauftragten</h2>
 ${table([
     ['Rechnungen', 'Sie werden nur im Browser des Besuchers gelesen und nie übertragen. Es gibt keinen Server, der sie annimmt.'],
-    ['Beim Laden', 'Der Browser des Besuchers überträgt wie bei jeder eingebundenen Seite IP-Adresse, Uhrzeit und Browserkennung. Von welcher Seite er kommt, erfährt dieser Dienst nicht.'],
+    ['Beim Laden', 'Der Browser des Besuchers überträgt wie bei jeder eingebundenen Seite IP-Adresse, Uhrzeit, Browserkennung und den Namen Ihrer Website, aber nicht die genaue Seite. Gezählt wird nur, wie oft die Prüfung am Tag auf Ihrer Website geöffnet und benutzt wurde.'],
     ['Cookies und Speicher', 'Keine. Das Merkbuch für Lieferanten gibt es nur auf der Hauptseite, nicht im Rahmen.'],
     ['Weg', 'Die Seite läuft über das Netz von Cloudflare, Inc. auf einem eigenen Server in Deutschland.'],
   ])}

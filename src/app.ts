@@ -1,6 +1,7 @@
 /** Seite „Prüfen“: Dateien öffnen, Ergebnis zeigen, Liste führen */
 import { cents, check, compare, day, ibanOk, mismatches, money, relax, spaced, withOfficial, type Finding } from './check.ts';
 import { official } from './client.ts';
+import { count } from './count.ts';
 import { forged, has, RAN, state, tax, VERDICT, type Entry, type Given, type Source } from './entry.ts';
 import { fonts, kind, safeName, save } from './files.ts';
 import { giro } from './giro.ts';
@@ -264,6 +265,7 @@ async function write(ev: Event, make: (m: typeof import('./report.ts'), f: Await
   try {
     const [m, f] = await Promise.all([import('./report.ts'), fonts()]);
     await make(m, f);
+    count('save');
   } catch (x) {
     console.warn(x);
     b.insertAdjacentHTML('afterend', `<em role="alert">${t('Das hat nicht geklappt. Bitte noch einmal versuchen.')}</em>`);
@@ -313,6 +315,7 @@ async function take(files: Loader[], demo: boolean) {
       if (list.length > 2) progress.textContent = t('Datei {i} von {n} wird geprüft', { i: i + 1, n: list.length });
       fresh.push(await read(g, demo));
     }
+    count(demo ? 'sample' : fresh.every((e) => !e.invoice) ? 'unread' : 'check');
     if (!demo) entries.splice(0, entries.length, ...entries.filter((e) => !e.demo));
     const first = entries.length;
     entries.push(...together(fresh));
@@ -382,7 +385,7 @@ document.addEventListener('click', (e) => {
   if (el?.id === 'keep-on') turn(true);
   if (el?.id === 'keep-off' && confirm(t('Alle gemerkten Lieferanten und Rechnungen löschen? Das lässt sich nicht zurücknehmen.'))) turn(false);
   if (el?.id === 'keep-save') save(memory.write(book), 'application/json', `merkbuch-${new Date().toLocaleDateString('sv-SE')}.json`);
-  if (el?.id === 'csv') save(csv(), 'text/csv', 'eingangsliste.csv');
+  if (el?.id === 'csv') { save(csv(), 'text/csv', 'eingangsliste.csv'); count('save'); }
   if (el?.id === 'reports') void write(e, async (m, f) => save(await m.report(real(), f), 'application/pdf', `Prüfbericht ${new Date().toLocaleDateString('de-DE')}.pdf`));
   if (el?.id === 'pack') void write(e, async (m, f) => {
     const { pack, places } = await import('./pack.ts');

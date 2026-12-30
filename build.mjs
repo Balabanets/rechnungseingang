@@ -14,7 +14,7 @@ buildEngine();
 fs.rmSync('dist', { recursive: true, force: true });
 fs.cpSync('public', 'dist', { recursive: true });
 // Was mehrere Seiten brauchen, landet in gemeinsamen Teilen. PDF-Erzeugung und Prüfbericht werden so erst bei Bedarf geladen.
-await build({ entryPoints: Object.fromEntries(['app', 'worker', 'write', 'find', 'duty', 'route', 'embed', 'rahmen'].map((n) => [n, `src/${n}.ts`])), outdir: 'dist', bundle: true, splitting: true, chunkNames: 'teil-[hash]', format: 'esm', minify: true, target: 'es2023', charset: 'utf8', legalComments: 'linked', external: ['module', 'node:*', 'fs', 'path', 'url'] });
+await build({ entryPoints: Object.fromEntries(['app', 'worker', 'write', 'find', 'duty', 'route', 'embed', 'rahmen', 'besuch'].map((n) => [n, `src/${n}.ts`])), outdir: 'dist', bundle: true, splitting: true, chunkNames: 'teil-[hash]', format: 'esm', minify: true, target: 'es2023', charset: 'utf8', legalComments: 'linked', external: ['module', 'node:*', 'fs', 'path', 'url'] });
 const pdfjs = 'node_modules/pdfjs-dist';
 fs.copyFileSync(`${pdfjs}/build/pdf.worker.min.mjs`, 'dist/pdf.worker.min.mjs');
 for (const x of ['standard_fonts', 'wasm', 'iccs', 'cmaps']) fs.cpSync(`${pdfjs}/${x}`, `dist/${x}`, { recursive: true });

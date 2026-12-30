@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "check": "tsc --noEmit",
-    "test": "node build.mjs && node tests/official.mts && node tests/make.mts && node tests/run.mjs && node tests/memory.mjs && node tests/embed.mjs"
+    "test": "node build.mjs && node tests/official.mts && node tests/make.mts && node tests/run.mjs && node tests/memory.mjs && node tests/embed.mjs && node tests/count.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",

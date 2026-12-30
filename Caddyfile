@@ -15,7 +15,7 @@
 		# Dateinamen tragen keine Fassung, deshalb fragt der Browser immer kurz nach
 		Cache-Control no-cache
 		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
+		Referrer-Policy same-origin
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Strict-Transport-Security max-age=31536000
 		-Server
@@ -28,6 +28,28 @@
 	header *.webmanifest Content-Type application/manifest+json
 	header *.woff2 Content-Type font/woff2
 	header *.ttf Content-Type font/ttf
+	# Zählung ohne Cookies: Die Adresse des Besuchers und alles, was Cloudflare über ihn mitschickt, bleibt hier
+	@zaehlen {
+		method POST
+		path /z
+	}
+	handle @zaehlen {
+		request_body {
+			max_size 1KB
+		}
+		reverse_proxy {$ZAEHLER:127.0.0.1:9} {
+			rewrite /api/count
+			header_up Host {upstream_hostport}
+			header_up -X-Forwarded-*
+			header_up -X-Real-Ip
+			header_up -Cf-*
+			header_up -Cdn-Loop
+			header_up -True-Client-Ip
+			header_up -Cookie
+			header_up -Referer
+			header_down -Set-Cookie
+		}
+	}
 	file_server
 	handle_errors {
 		rewrite * /404.html

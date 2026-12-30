@@ -1,4 +1,5 @@
 // Rahmen, den alle Seiten teilen: Kopf, Navigation, Fuß
+/** Adresse der Website. Bei einem Umzug hier und in tests/online.mjs ändern. */
 export const HOST = 'https://rechnung.balabanets.uk';
 export const STAND = '22. Dezember 2026';
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -43,7 +44,7 @@ ${body}
   <p>Kostenlos, ohne Anmeldung. Ein Angebot von <a href="https://balabanets.uk/de">Valerii Balabanets, Witten</a>. E-Rechnung in Ihrer Firma <a href="https://balabanets.uk/de#packages">einrichten lassen</a></p>
   <p><a href="https://balabanets.uk/de/impressum">Impressum</a> <a href="${up}datenschutz/">Datenschutz</a> <a href="${up}lizenzen/">Lizenzen</a></p>
 </footer>`}
-${p.script ? `<script type="module" src="${up}${p.script}"></script>` : ''}
+${[p.script, p.path !== '404/' && 'besuch.js'].filter(Boolean).map((s) => `<script type="module" src="${up}${s}"></script>`).join('\n')}
 </body>
 </html>
 `;

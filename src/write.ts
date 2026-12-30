@@ -1,6 +1,7 @@
 /** Seite „Schreiben“: das Formular ist das Blatt. Beim Erstellen läuft dieselbe Prüfung wie für fremde Rechnungen. */
 import { cents, check, compare, day, mismatches, withOfficial } from './check.ts';
 import { official } from './client.ts';
+import { count } from './count.ts';
 import { RAN } from './entry.ts';
 import { fonts, safeName, save } from './files.ts';
 import { cii, euro, german, KINDS, next, num, problems, routing, routingOk, totals, UNITS, type Attachment, type Draft, type Paid, type Problem } from './make.ts';
@@ -105,6 +106,7 @@ async function create() {
     // Berichtigungen dürfen zurückliegen, deshalb zählen hier nur echte Fehler
     const findings = [...withOfficial(check(v), result, v).findings, ...mismatches(compare(v, pdf.text))].filter((f) => f.level !== 'hint');
     const file = safeName(d.number, 'Rechnung');
+    if (!findings.length) count('create');
     const xr = d.format === 'xrechnung';
     done.innerHTML = findings.length
       ? `<section class="verdict bad"><h2 tabindex="-1">So noch nicht</h2><ul>${findings.map((f) => `<li class="error"><p>${esc(f.text)}</p><small>${esc(f.rule)}</small></li>`).join('')}</ul></section>`
